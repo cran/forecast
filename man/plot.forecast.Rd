@@ -113,8 +113,6 @@ Plots historical data with forecasts and prediction intervals.
 }
 \details{
 \code{autoplot} will produce a ggplot object.
-
-plot.splineforecast autoplot.splineforecast
 }
 \examples{
 library(ggplot2)
@@ -126,11 +124,9 @@ autoplot(wine.fit)
 fit <- tslm(wineind ~ fourier(wineind, 4))
 fcast <- forecast(fit, newdata = data.frame(fourier(wineind, 4, 20)))
 autoplot(fcast)
-
 fcast <- splinef(airmiles, h = 5)
 plot(fcast)
 autoplot(fcast)
-
 }
 \references{
 Hyndman and Athanasopoulos (2018) \emph{Forecasting: principles

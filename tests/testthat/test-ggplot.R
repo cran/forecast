@@ -39,9 +39,6 @@ test_that("tests for autoplot/gg functions", {
   stlfit <- stl(USAccDeaths, s.window = "periodic")
   autoplot(stlfit)
 
-  # seasfit <- seasonal::seas(USAccDeaths)
-  # autoplot(seasfit)
-
   etsfcast <- forecast(etsfit)
   autoplot(etsfcast)
   autoplot(etsfcast, PI = FALSE)
@@ -49,6 +46,9 @@ test_that("tests for autoplot/gg functions", {
   lmfit <- lm(mpg ~ disp, data = mtcars)
   lmfcast <- forecast(lmfit, newdata = data.frame(disp = 214))
   autoplot(lmfcast)
+  mlmfit <- lm(cbind(mpg, hp) ~ disp, data = mtcars)
+  mlmfcast <- forecast(mlmfit, newdata = data.frame(disp = 214))
+  autoplot(mlmfcast, PI = FALSE)
 
   mfcast <- forecast(lungDeaths)
   autoplot(mfcast)
@@ -67,6 +67,7 @@ test_that("tests for autoplot/gg functions", {
   ggmonthplot(woolyrnq)
 
   ggseasonplot(woolyrnq, year.labels = TRUE, year.labels.left = TRUE)
+  ggseasonplot(woolyrnq, year.labels.left = TRUE)
   ggseasonplot(USAccDeaths, polar = TRUE, col = 1:5, continuous = TRUE)
 
   splinefit <- splinef(airmiles, h = 5)
@@ -85,4 +86,48 @@ test_that("tests for autoplot/gg functions", {
   autoplot(lungDeaths, facets = TRUE) + geom_forecast()
 
   gghistogram(USAccDeaths, add.kde = TRUE)
+})
+
+test_that("gglagchull() labels an unnamed series with the object name", {
+  p <- gglagchull(woolyrnq, lags = 2)
+  expect_identical(unique(p$data$series), "woolyrnq")
+})
+
+test_that("ggtsdisplay() uses na.action for the spectrum", {
+  y <- USAccDeaths
+  y[5] <- NA
+  expect_no_error(ggtsdisplay(y, plot.type = "spectrum", points = FALSE))
+})
+
+test_that("ggsubseriesplot() ignores missing values in the seasonal means", {
+  y <- USAccDeaths
+  y[5] <- NA
+  data <- ggsubseriesplot(y)$data
+  expect_equal(
+    unique(data$avg[data$season == 5]),
+    mean(y[cycle(y) == 5], na.rm = TRUE)
+  )
+})
+
+test_that("ggsubseriesplot() drops observations without a season", {
+  phase <- cycle(USAccDeaths)
+  phase[5] <- NA
+  data <- ggsubseriesplot(USAccDeaths, phase = phase)$data
+  expect_equal(data$y, as.numeric(USAccDeaths)[-5])
+})
+
+test_that("ggtaperedacf() and ggtaperedpacf() work", {
+  set.seed(1)
+  expect_s3_class(ggtaperedacf(wineind, lag.max = 10, nsim = 10), "ggplot")
+  expect_s3_class(ggtaperedpacf(wineind, lag.max = 10, nsim = 10), "ggplot")
+})
+
+test_that("autoplot.seas() works", {
+  skip_if_not_installed("seasonal")
+  expect_s3_class(autoplot(seasonal::seas(USAccDeaths)), "ggplot")
+})
+
+test_that("autoplot.splineforecast() draws no intervals with PI = FALSE", {
+  layers <- ggplot2::ggplot_build(autoplot(splinef(WWWusage), PI = FALSE))$data
+  expect_false(any(vapply(layers, \(d) "ymin" %in% names(d), logical(1))))
 })

@@ -2,7 +2,7 @@
 # If a Box-Cox transformation is used, the series returned here should
 # be on the original scale, not the Box-Cox transformed scale.
 
-#' Get response variable from time series model.
+#' Get response variable from time series model
 #'
 #' `getResponse` is a generic function for extracting the historical data from
 #' a time series model (including `Arima`, `ets`, `ar`, `fracdiff`), a linear
@@ -22,15 +22,16 @@ getResponse <- function(object, ...) UseMethod("getResponse")
 #' @rdname getResponse
 #' @export
 getResponse.default <- function(object, ...) {
-  if (is.list(object)) {
-    output <- object$x
-    if (is.null(output)) {
-      output <- object$y
-    }
-    return(output)
-  } else {
+  if (!is.list(object)) {
     return(NULL)
   }
+  object[["x"]] %||% object[["y"]]
+}
+
+#' @rdname getResponse
+#' @export
+getResponse.StructTS <- function(object, ...) {
+  object[["data"]]
 }
 
 #' @rdname getResponse
@@ -54,10 +55,10 @@ getResponse.Arima <- function(object, ...) {
     if (is.null(series.name)) {
       return(NULL)
     } else {
-      x <- try(eval.parent(parse(text = series.name)), silent = TRUE)
+      x <- try(eval.parent(str2lang(series.name)), silent = TRUE)
       if (inherits(x, "try-error")) {
         # Try one level further up the chain
-        x <- try(eval.parent(parse(text = series.name), 2), silent = TRUE)
+        x <- try(eval.parent(str2lang(series.name), 2), silent = TRUE)
       }
       if (inherits(x, "try-error")) {
         # Give up
@@ -76,12 +77,12 @@ getResponse.fracdiff <- function(object, ...) {
   } else {
     series.name <- as.character(object$call)[2]
     if (is.null(series.name)) {
-      stop("missing original time series")
+      stop("Can't find the original time series.")
     } else {
-      x <- try(eval.parent(parse(text = series.name)), silent = TRUE)
+      x <- try(eval.parent(str2lang(series.name)), silent = TRUE)
       if (inherits(x, "try-error")) {
         # Try one level further up the chain
-        x <- try(eval.parent(parse(text = series.name), 2), silent = TRUE)
+        x <- try(eval.parent(str2lang(series.name), 2), silent = TRUE)
       }
       if (inherits(x, "try-error")) {
         # Give up
@@ -101,12 +102,10 @@ getResponse.ar <- function(object, ...) {
 #' @rdname getResponse
 #' @export
 getResponse.tbats <- function(object, ...) {
-  if ("y" %in% names(object)) {
-    y <- object$y
-  } else {
+  if (is.null(object[["y"]])) {
     return(NULL)
   }
-  as.ts(y)
+  as.ts(object[["y"]])
 }
 
 #' @rdname getResponse
@@ -118,16 +117,14 @@ getResponse.bats <- function(object, ...) {
 #' @rdname getResponse
 #' @export
 getResponse.mforecast <- function(object, ...) {
-  do.call(cbind, lapply(object$forecast, function(x) x$x))
+  do.call(cbind, lapply(object$forecast, \(x) x$x))
 }
 
 #' @rdname getResponse
 #' @export
 getResponse.baggedModel <- function(object, ...) {
-  if ("y" %in% names(object)) {
-    y <- object$y
-  } else {
+  if (is.null(object[["y"]])) {
     return(NULL)
   }
-  as.ts(y)
+  as.ts(object[["y"]])
 }

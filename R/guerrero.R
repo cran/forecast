@@ -27,7 +27,7 @@ guer.cv <- function(lam, x, nonseasonal.length = 2) {
 guerrero <- function(x, lower = -1, upper = 2, nonseasonal.length = 2) {
   if (any(x <= 0, na.rm = TRUE)) {
     warning(
-      "Guerrero's method for selecting a Box-Cox parameter (lambda) is given for strictly positive data."
+      "Guerrero's method for selecting a Box-Cox parameter (`lambda`) is given for strictly positive data."
     )
   }
   optimize(
@@ -42,7 +42,7 @@ guerrero <- function(x, lower = -1, upper = 2, nonseasonal.length = 2) {
 bcloglik <- function(x, lower = -1, upper = 2) {
   n <- length(x)
   if (any(x <= 0, na.rm = TRUE)) {
-    stop("x must be positive")
+    stop("`x` must be positive.")
   }
   logx <- log(na.omit(c(x)))
   xdot <- exp(mean(logx))
@@ -97,13 +97,12 @@ bcloglik <- function(x, lower = -1, upper = 2) {
 #' @author Leanne Chhay and Rob J Hyndman
 #' @seealso [BoxCox()]
 #' @references Box, G. E. P. and Cox, D. R. (1964) An analysis of
-#' transformations. \emph{JRSS B} \bold{26} 211--246.
+#' transformations. \emph{JRSS B} \bold{26}(2), 211--243.
 #'
 #' Guerrero, V.M. (1993) Time-series analysis supported by power
 #' transformations. \emph{Journal of Forecasting}, \bold{12}, 37--48.
 #' @keywords ts
 #' @examples
-#'
 #' lambda <- BoxCox.lambda(AirPassengers, lower = 0)
 #' air.fit <- Arima(
 #'   AirPassengers,
@@ -112,7 +111,6 @@ bcloglik <- function(x, lower = -1, upper = 2) {
 #'   lambda = lambda
 #' )
 #' plot(forecast(air.fit))
-#'
 #' @export
 BoxCox.lambda <- function(
   x,
@@ -126,7 +124,6 @@ BoxCox.lambda <- function(
   if (length(x) <= 2 * frequency(x)) {
     return(1)
   } # Not enough data to do much more than this
-  #   stop("All values must be positive")
   method <- match.arg(method)
   if (method == "loglik") {
     return(bcloglik(x, lower, upper))

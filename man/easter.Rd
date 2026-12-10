@@ -9,11 +9,12 @@ easter(x, easter.mon = FALSE)
 \arguments{
 \item{x}{Monthly or quarterly time series.}
 
-\item{easter.mon}{If \code{TRUE}, the length of Easter holidays includes.
+\item{easter.mon}{If \code{TRUE}, the length of Easter holidays includes
 Easter Monday.}
 }
 \value{
-Time series
+A time series of the fraction of the Easter holidays in each period
+of \code{x}.
 }
 \description{
 Returns a vector of 0's and 1's or fractional results if Easter spans March
@@ -25,7 +26,6 @@ Good Friday to Easter Sunday inclusively, plus optionally Easter Monday if
 Useful for adjusting calendar effects.
 }
 \examples{
-
 easter(wineind, easter.mon = TRUE)
 }
 \author{

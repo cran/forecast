@@ -9,7 +9,7 @@
 #' Unlike [stats::stl()], `mstl` is completely automated.
 #' @param x Univariate time series of class `msts` or `ts`.
 #' @param iterate Number of iterations to use to refine the seasonal component.
-#' @param s.window Seasonal windows to be used in the  decompositions. If scalar,
+#' @param s.window Seasonal windows to be used in the decompositions. If scalar,
 #' the same value is used for all seasonal components. Otherwise, it should be a vector
 #' of the same length as the number of seasonal components (or longer).
 #' @param ... Other arguments are passed to [stats::stl()].
@@ -26,7 +26,7 @@ mstl <- function(
   lambda = NULL,
   biasadj = FALSE,
   iterate = 2,
-  s.window = 7 + 4 * seq(6),
+  s.window = 7 + 4 * seq_len(6),
   ...
 ) {
   # What is x?
@@ -38,6 +38,7 @@ mstl <- function(
       warning("Dropping seasonal components with fewer than two full periods.")
       msts <- msts[msts < n / 2]
       x <- msts(x, seasonal.periods = msts)
+      attr(origx, "msts") <- msts
     }
     msts <- sort(msts, decreasing = FALSE)
   } else if (is.ts(x)) {
@@ -76,16 +77,16 @@ mstl <- function(
       for (i in seq_along(msts)) {
         deseas <- deseas + seas[[i]]
         fit <- stl(ts(deseas, frequency = msts[i]), s.window = s.window[i], ...)
-        seas[[i]] <- msts(seasonal(fit), seasonal.periods = msts)
+        seas[[i]] <- seasonal(fit)
         attributes(seas[[i]]) <- attributes(x)
         deseas <- deseas - seas[[i]]
       }
     }
-    trend <- msts(trendcycle(fit), seasonal.periods = msts)
+    trend <- trendcycle(fit)
   } else {
     msts <- NULL
     deseas <- x
-    trend <- ts(stats::supsmu(seq_len(n), x)$y)
+    trend <- stats::supsmu(seq_len(n), x)$y
   }
   attributes(trend) <- attributes(x)
 
@@ -132,7 +133,7 @@ autoplot.mstl <- function(object, ...) {
 #' re-seasonalizes the results by adding back the last year of the estimated
 #' seasonal component.
 #'
-#' `stlf` combines [stlm()] and `forecast.stlm`. It takes a
+#' `stlf` combines [mstl()] and `forecast.mstl`. It takes a
 #' `ts` argument, applies an STL decomposition, models the seasonally
 #' adjusted data, reseasonalizes, and returns the forecasts. However, it allows
 #' more general forecasting methods to be specified via
@@ -152,7 +153,7 @@ autoplot.mstl <- function(object, ...) {
 #' `forecastfunction`. The `method` argument provides a shorthand way
 #' of specifying `forecastfunction` for a few special cases. More
 #' generally, `forecastfunction` can be any function with first argument a
-#' `ts` object, and other `h` and `level`, which returns an
+#' `ts` object, and other arguments `h` and `level`, which returns an
 #' object of class [forecast()]. For example,
 #' `forecastfunction = thetaf` uses the [thetaf()] function for
 #' forecasting the seasonally adjusted series.
@@ -196,7 +197,6 @@ autoplot.mstl <- function(object, ...) {
 #' @seealso [stats::stl()], [forecast.ets()], [forecast.Arima()].
 #' @keywords ts
 #' @examples
-#'
 #' tsmod <- stlm(USAccDeaths, modelfunction = ar)
 #' plot(forecast(tsmod, h = 36))
 #'
@@ -221,13 +221,13 @@ forecast.stl <- function(
   method <- match.arg(method)
   if (is.null(forecastfunction)) {
     if (method != "arima" && (!is.null(xreg) || !is.null(newxreg))) {
-      stop("xreg and newxreg arguments can only be used with ARIMA models")
+      stop("`xreg` and `newxreg` can only be used with ARIMA models.")
     }
     if (method == "ets") {
       # Ensure non-seasonal model
       if (substr(etsmodel, 3, 3) != "N") {
         warning(
-          "The ETS model must be non-seasonal. I'm ignoring the seasonal component specified."
+          "The ETS model must be non-seasonal, ignoring the specified seasonal component."
         )
         substr(etsmodel, 3, 3) <- "N"
       }
@@ -256,16 +256,14 @@ forecast.stl <- function(
     }
   }
   if (is.null(xreg) != is.null(newxreg)) {
-    stop("xreg and newxreg arguments must both be supplied")
+    stop("`xreg` and `newxreg` must both be supplied.")
   }
-  if (!is.null(newxreg) && NROW(as.matrix(newxreg)) != h) {
+  if (!is.null(newxreg) && NROW(newxreg) != h) {
     stop(
-      "newxreg should have the same number of rows as the forecast horizon h"
+      "`newxreg` must have the same number of rows as the forecast horizon `h`."
     )
   }
-  if (fan) {
-    level <- seq(51, 99, by = 3)
-  }
+  level <- get_conf_level(level, fan)
 
   if (inherits(object, "mstl")) {
     seasoncolumns <- grep("Season", colnames(object), fixed = TRUE)
@@ -294,15 +292,13 @@ forecast.stl <- function(
   } else if (inherits(object, "stl")) {
     m <- frequency(object$time.series)
     n <- NROW(object$time.series)
-    lastseas <- rep(seasonal(object)[n - (m:1) + 1], trunc(1 + (h - 1) / m))[
-      1:h
-    ]
+    lastseas <- rep_len(seasonal(object)[n - (m:1) + 1], h)
     xdata <- ts(rowSums(object$time.series))
     tsp(xdata) <- tsp(object$time.series)
     allseas <- seasonal(object)
-    series <- deparse(object$call$x)
+    series <- deparse1(object$call$x)
   } else {
-    stop("Unknown object class")
+    stop("`object` must be an `stl` or `mstl` object.")
   }
 
   # De-seasonalize
@@ -322,7 +318,12 @@ forecast.stl <- function(
 
   if (!is.null(lambda)) {
     fcast$x <- InvBoxCox(fcast$x, lambda)
-    fcast$fitted <- InvBoxCox(fcast$fitted, lambda)
+    fcast$fitted <- InvBoxCox(
+      fcast$fitted,
+      lambda,
+      biasadj,
+      var(fcast$residuals, na.rm = TRUE)
+    )
     fcast$mean <- InvBoxCox(fcast$mean, lambda, biasadj, fcast)
     fcast$lower <- InvBoxCox(fcast$lower, lambda)
     fcast$upper <- InvBoxCox(fcast$upper, lambda)
@@ -343,12 +344,13 @@ forecast.mstl <- function(
   level = c(80, 95),
   fan = FALSE,
   lambda = attr(object, "lambda"),
-  biasadj = attr(attr(object, "lambda"), "biasadj"),
+  biasadj = attr(lambda, "biasadj"),
   xreg = NULL,
   newxreg = NULL,
   allow.multiplicative.trend = FALSE,
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   forecast.stl(
     object,
     method = method,
@@ -392,7 +394,7 @@ rowSumsTS <- function(mts) {
 #' models the seasonally adjusted data using the model passed as
 #' `modelfunction` or specified using `method`. It returns an object
 #' that includes the original STL decomposition and a time series model fitted
-#' to the seasonally adjusted data. This object can be passed to the
+#' to the seasonally adjusted data. This object can be passed to
 #' `forecast.stlm` for forecasting.
 #'
 #' The time series model for the seasonally adjusted data can be specified in
@@ -410,7 +412,7 @@ rowSumsTS <- function(mts) {
 #' modelling the seasonally adjusted series. If `modelfunction` is not
 #' `NULL`, then `method` is ignored. Otherwise `method` is used
 #' to specify the time series model to be used.
-#' @param model Output from a previous call to `stlm`. If a `stlm`
+#' @param model Output from a previous call to `stlm`. If an `stlm`
 #' model is passed, this same model is fitted to y without re-estimating any
 #' parameters.
 #' @param etsmodel The ets model specification passed to
@@ -435,7 +437,6 @@ rowSumsTS <- function(mts) {
 #' @seealso [stats::stl()], [ets()], [Arima()].
 #' @keywords ts
 #' @examples
-#'
 #' tsmod <- stlm(USAccDeaths, modelfunction = ar)
 #' forecast(tsmod, h = 36) |> autoplot()
 #'
@@ -444,7 +445,7 @@ rowSumsTS <- function(mts) {
 #' @export
 stlm <- function(
   y,
-  s.window = 7 + 4 * seq(6),
+  s.window = 7 + 4 * seq_len(6),
   t.window = NULL,
   robust = FALSE,
   method = c("ets", "arima"),
@@ -452,17 +453,21 @@ stlm <- function(
   model = NULL,
   etsmodel = "ZZN",
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   xreg = NULL,
   allow.multiplicative.trend = FALSE,
   x = y,
   ...
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   method <- match.arg(method)
+  if (!is.null(model) && !is.stlm(model)) {
+    stop("`model` must be the output of a previous call to `stlm()`.")
+  }
 
   # Check univariate
   if (NCOL(x) > 1L) {
-    stop("y must be a univariate time series")
+    stop("`y` must be a univariate time series.")
   }
   if (!is.null(ncol(x)) && ncol(x) == 1L) {
     # Probably redundant check
@@ -471,12 +476,13 @@ stlm <- function(
   # Check x is a seasonal time series
   tspx <- tsp(x)
   if (is.null(tspx) || tspx[3] <= 1L) {
-    stop("y is not a seasonal ts object")
+    stop("`y` must be a seasonal time series.")
   }
 
   if (!is.null(model) && is.null(lambda)) {
     lambda <- model$lambda
   }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
 
   # Transform data if necessary
   origx <- x
@@ -507,18 +513,18 @@ stlm <- function(
       }
     }
     if (is.null(modelfunction)) {
-      stop("Unknown model type")
+      stop("Can't determine how to refit `model`.")
     }
   } else if (is.null(modelfunction)) {
     # Construct modelfunction if not passed as an argument
     if (method != "arima" && !is.null(xreg)) {
-      stop("xreg arguments can only be used with ARIMA models")
+      stop("`xreg` can only be used with ARIMA models.")
     }
     if (method == "ets") {
       # Ensure non-seasonal model
       if (substr(etsmodel, 3, 3) != "N") {
         warning(
-          "The ETS model must be non-seasonal. I'm ignoring the seasonal component specified."
+          "The ETS model must be non-seasonal, ignoring the specified seasonal component."
         )
         substr(etsmodel, 3, 3) <- "N"
       }
@@ -551,7 +557,7 @@ stlm <- function(
   fits <- fitted(fit) + allseas
   res <- residuals(fit)
   if (!is.null(lambda)) {
-    fits <- InvBoxCox(fits, lambda, biasadj, var(res))
+    fits <- InvBoxCox(fits, lambda, biasadj, var(res, na.rm = TRUE))
   }
 
   structure(
@@ -561,7 +567,7 @@ stlm <- function(
       modelfunction = modelfunction,
       lambda = lambda,
       x = origx,
-      series = deparse1(substitute(y)),
+      series = yname,
       m = frequency(origx),
       fitted = fits,
       residuals = res
@@ -583,14 +589,13 @@ forecast.stlm <- function(
   allow.multiplicative.trend = FALSE,
   ...
 ) {
-  if (!is.null(newxreg) && nrow(as.matrix(newxreg)) != h) {
+  biasadj <- biasadj %||% FALSE
+  if (!is.null(newxreg) && NROW(newxreg) != h) {
     stop(
-      "newxreg should have the same number of rows as the forecast horizon h"
+      "`newxreg` must have the same number of rows as the forecast horizon `h`."
     )
   }
-  if (fan) {
-    level <- seq(51, 99, by = 3)
-  }
+  level <- get_conf_level(level, fan)
 
   # Forecast seasonally adjusted series
   if (is.Arima(object$model) && !is.null(newxreg)) {
@@ -610,14 +615,11 @@ forecast.stlm <- function(
   # In-case forecast method uses different horizon length (such as using xregs)
   h <- NROW(fcast$mean)
   # Forecast seasonal series with seasonal naive
-  seasonal.periods <- attr(object$stl, "msts")
-  if (is.null(seasonal.periods)) {
-    seasonal.periods <- frequency(object$stl)
-  }
+  seasonal.periods <- attr(object$stl, "msts") %||% frequency(object$stl)
   seascomp <- matrix(0, ncol = length(seasonal.periods), nrow = h)
+  n <- NROW(object$stl)
   for (i in seq_along(seasonal.periods)) {
     mp <- seasonal.periods[i]
-    n <- NROW(object$stl)
     colname <- paste0("Seasonal", round(mp, 2))
     seascomp[, i] <- rep(
       object$stl[n - rev(seq_len(mp)) + 1, colname],
@@ -625,12 +627,8 @@ forecast.stlm <- function(
     )[seq_len(h)]
   }
   lastseas <- rowSums(seascomp)
-  xdata <- object$stl[, "Data"]
   seascols <- grep("Seasonal", colnames(object$stl), fixed = TRUE)
   allseas <- rowSumsTS(object$stl[, seascols, drop = FALSE])
-
-  #  m <- frequency(object$stl$time.series)
-  n <- NROW(xdata)
 
   # Reseasonalize
   fcast$mean <- fcast$mean + lastseas
@@ -638,13 +636,16 @@ forecast.stlm <- function(
   fcast$lower <- fcast$lower + lastseas
   fcast$method <- paste("STL + ", fcast$method)
   fcast$series <- object$series
-  # fcast$seasonal <- ts(lastseas[1:m],frequency=m,start=tsp(object$stl$time.series)[2]-1+1/m)
-  # fcast$residuals <- residuals()
   fcast$fitted <- fitted(fcast) + allseas
   fcast$residuals <- residuals(fcast)
 
   if (!is.null(lambda)) {
-    fcast$fitted <- InvBoxCox(fcast$fitted, lambda)
+    fcast$fitted <- InvBoxCox(
+      fcast$fitted,
+      lambda,
+      biasadj,
+      var(object$residuals, na.rm = TRUE)
+    )
     fcast$mean <- InvBoxCox(fcast$mean, lambda, biasadj, fcast)
     fcast$lower <- InvBoxCox(fcast$lower, lambda)
     fcast$upper <- InvBoxCox(fcast$upper, lambda)
@@ -659,13 +660,12 @@ forecast.stlm <- function(
 #' @rdname forecast.stl
 #'
 #' @examples
-#'
 #' plot(stlf(AirPassengers, lambda = 0))
 #' @export
 stlf <- function(
   y,
   h = frequency(x) * 2,
-  s.window = 7 + 4 * seq(6),
+  s.window = 7 + 4 * seq_len(6),
   t.window = NULL,
   robust = FALSE,
   lambda = NULL,
@@ -673,11 +673,15 @@ stlf <- function(
   x = y,
   ...
 ) {
-  seriesname <- deparse1(substitute(y))
+  seriesname <- if (missing(x)) {
+    deparse1(substitute(y))
+  } else {
+    deparse1(substitute(x))
+  }
 
   # Check univariate
   if (NCOL(x) > 1L) {
-    stop("y must be a univariate time series")
+    stop("`y` must be a univariate time series.")
   }
   if (!is.null(ncol(x)) && ncol(x) == 1L) {
     # Probably redundant check
@@ -686,7 +690,7 @@ stlf <- function(
   # Check x is a seasonal time series
   tspx <- tsp(x)
   if (is.null(tspx) || tspx[3] <= 1L) {
-    stop("y is not a seasonal ts object")
+    stop("`y` must be a seasonal time series.")
   }
 
   if (!is.null(lambda)) {
@@ -697,16 +701,6 @@ stlf <- function(
 
   fit <- mstl(x, s.window = s.window, t.window = t.window, robust = robust)
   fcast <- forecast(fit, h = h, lambda = lambda, biasadj = biasadj, ...)
-
-  # if (!is.null(lambda))
-  # {
-  #   fcast$x <- origx
-  #   fcast$fitted <- InvBoxCox(fcast$fitted, lambda)
-  #   fcast$mean <- InvBoxCox(fcast$mean, lambda)
-  #   fcast$lower <- InvBoxCox(fcast$lower, lambda)
-  #   fcast$upper <- InvBoxCox(fcast$upper, lambda)
-  #   fcast$lambda <- lambda
-  # }
 
   fcast$series <- seriesname
 

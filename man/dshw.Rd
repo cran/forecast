@@ -15,7 +15,7 @@ dshw(
   omega = NULL,
   phi = NULL,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   armethod = TRUE,
   model = NULL
 )
@@ -27,7 +27,7 @@ numeric vector.}
 \item{period1}{Period of the shorter seasonal period. Only used if \code{y}
 is not an \code{\link[=msts]{msts()}} object.}
 
-\item{period2}{Period of the longer seasonal period.  Only used if \code{y}
+\item{period2}{Period of the longer seasonal period. Only used if \code{y}
 is not an \code{\link[=msts]{msts()}} object.}
 
 \item{h}{Number of periods for forecasting.}
@@ -75,11 +75,32 @@ multiplicative seasonality, where there are two seasonal components which
 are multiplied together. For example, with a series of half-hourly data, one
 would set \code{period1 = 48} for the daily period and \code{period2 = 336} for
 the weekly period. The smoothing parameter notation used here is different
-from that in Taylor (2003); instead it matches that used in Hyndman et al
+from that in Taylor (2003); instead it matches that used in Hyndman et al.
 (2008) and that used for the \code{\link[=ets]{ets()}} function.
 }
-\examples{
+\section{forecast class}{
 
+An object of class \code{forecast} is a list usually containing at least
+the following elements:
+\describe{
+\item{model}{A list containing information about the fitted model}
+\item{method}{The name of the forecasting method as a character string}
+\item{mean}{Point forecasts as a time series}
+\item{lower}{Lower limits for prediction intervals}
+\item{upper}{Upper limits for prediction intervals}
+\item{level}{The confidence values associated with the prediction intervals}
+\item{x}{The original time series.}
+\item{residuals}{Residuals from the fitted model. For models with additive
+errors, the residuals will be x minus the fitted values.}
+\item{fitted}{Fitted values (one-step forecasts)}
+}
+The function \code{summary} can be used to obtain and print a summary of the
+results, while the functions \code{plot} and \code{autoplot} produce plots of the forecasts and
+prediction intervals. The generic accessor functions \code{fitted.values} and \code{residuals}
+extract various useful features from the underlying model.
+}
+
+\examples{
 \dontrun{
 fcast <- dshw(taylor)
 plot(fcast)
@@ -89,7 +110,6 @@ x <- exp(sin(2 * pi * t) + cos(2 * pi * t * 4) + rnorm(length(t), 0, 0.1))
 fit <- dshw(x, 20, 5)
 plot(fit)
 }
-
 }
 \references{
 Taylor, J.W. (2003) Short-term electricity demand forecasting

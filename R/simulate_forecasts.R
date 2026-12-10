@@ -11,22 +11,22 @@ simulate_forecast <- function(
 ) {
   if (!is.null(innov)) {
     if (length(innov) != h * npaths) {
-      stop("Incorrect number of innovations, need h*npaths values")
+      stop("`innov` must have `h * npaths` values.")
     }
     innov <- matrix(innov, nrow = h, ncol = npaths)
     if (bootstrap) {
-      warning("innov being used, not bootstrap")
+      warning("`bootstrap` is ignored when `innov` is supplied.")
     }
     bootstrap <- FALSE
   }
-  sim <- matrix(NA, nrow = npaths, ncol = h)
+  sim <- matrix(NA_real_, nrow = npaths, ncol = h)
   for (i in seq_len(npaths)) {
     sim[i, ] <- simulate(
       object,
       nsim = h,
       bootstrap = bootstrap,
       lambda = lambda,
-      innov = innov,
+      innov = if (is.null(innov)) NULL else innov[, i],
       future = TRUE,
       ...
     )
@@ -42,12 +42,9 @@ simulate_forecast <- function(
   }
   colnames(lower) <- colnames(upper) <- paste0(level, "%")
   y <- getResponse(object)
-  tspy <- tsp(y)
-  if (is.null(tspy)) {
-    tspy <- c(1, length(y), 1)
-  }
+  tspy <- tsp(y) %||% c(1, length(y), 1)
   m <- tspy[3]
   lower <- ts(lower, start = tspy[2] + 1 / m, frequency = m)
   upper <- ts(upper, start = tspy[2] + 1 / m, frequency = m)
-  return(list(lower = lower, upper = upper))
+  list(lower = lower, upper = upper)
 }

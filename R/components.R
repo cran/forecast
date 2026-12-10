@@ -30,16 +30,14 @@
 #'   facets = TRUE
 #' ) +
 #'   labs(x = "Year", y = "")
-#'
 #' @export
 seasonal <- function(object) {
   if (inherits(object, "mstl")) {
-    cols <- grep("Season", colnames(object), fixed = TRUE)
-    return(object[, cols])
+    object[, grep("Season", colnames(object), fixed = TRUE)]
   } else if (inherits(object, "stl")) {
-    return(object$time.series[, "seasonal"])
+    object$time.series[, "seasonal"]
   } else if (inherits(object, "decomposed.ts")) {
-    return(object$seasonal)
+    object$seasonal
   } else if (inherits(object, "tbats")) {
     comp <- tbats.components(object)
     scols <- grep("season", colnames(comp), fixed = TRUE)
@@ -48,11 +46,11 @@ seasonal <- function(object) {
       season <- InvBoxCox(season, object$lambda)
     }
     tsp(season) <- tsp(comp)
-    return(season)
+    season
   } else if (inherits(object, "seas")) {
-    return(object$data[, "seasonal"])
+    object$data[, "seasonal"]
   } else {
-    stop("Unknown object type")
+    stop("Can't extract the seasonal component from `object`.")
   }
 }
 
@@ -60,22 +58,15 @@ seasonal <- function(object) {
 #' @export
 trendcycle <- function(object) {
   if (inherits(object, "mstl")) {
-    return(object[, "Trend"])
+    object[, "Trend"]
   } else if (inherits(object, "stl")) {
-    return(object$time.series[, "trend"])
+    object$time.series[, "trend"]
   } else if (inherits(object, "decomposed.ts")) {
-    # 	else if("tbats" %in% class(object))
-    return(object$trend)
+    object$trend
   } else if (inherits(object, "seas")) {
-    # 	{
-    #     trnd <- tbats.components(object)[,"level"]
-    #     if (!is.null(object$lambda))
-    #       trnd <- InvBoxCox(trnd, object$lambda)
-    #     return(trnd)
-    #   }
-    return(seasextract_w_na_action(object, "trend"))
+    seasextract_w_na_action(object, "trend")
   } else {
-    stop("Unknown object type")
+    stop("Can't extract the trend component from `object`.")
   }
 }
 
@@ -83,25 +74,15 @@ trendcycle <- function(object) {
 #' @export
 remainder <- function(object) {
   if (inherits(object, "mstl")) {
-    return(object[, "Remainder"])
+    object[, "Remainder"]
   } else if (inherits(object, "stl")) {
-    return(object$time.series[, "remainder"])
+    object$time.series[, "remainder"]
   } else if (inherits(object, "decomposed.ts")) {
-    # 	else if("tbats" %in% class(object))
-    return(object$random)
+    object$random
   } else if (inherits(object, "seas")) {
-    # 	{
-    # 		comp <- tbats.components(object)
-    # 		trnd <- comp[,"level"]
-    # 		scols <- grep("season",colnames(comp))
-    #     season <- rowSums(comp[,scols,drop=FALSE])
-    #     irreg <- ts(comp[,'observed'] - trnd - season)
-    #     tsp(irreg) <- tsp(comp)
-    #     return(irreg)
-    #   }
-    return(seasextract_w_na_action(object, "irregular"))
+    seasextract_w_na_action(object, "irregular")
   } else {
-    stop("Unknown object type")
+    stop("Can't extract the remainder component from `object`.")
   }
 }
 
@@ -113,11 +94,9 @@ seasextract_w_na_action <- function(x, name) {
     return(NULL)
   }
   z <- na.omit(x$data[, name])
-  if (!is.null(x$na.action)) {
-    if (attr(x$na.action, "class") == "exclude") {
-      z <- ts(stats::napredict(x$na.action, z))
-      tsp(z) <- tsp(x$x)
-    }
+  if (inherits(x$na.action, "exclude")) {
+    z <- ts(stats::napredict(x$na.action, z))
+    tsp(z) <- tsp(x$x)
   }
   z
 }

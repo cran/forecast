@@ -38,14 +38,13 @@
 #' @examples
 #' tsdisplay(diff(WWWusage))
 #' ggtsdisplay(USAccDeaths, plot.type = "scatter")
-#'
 #' @export
 tsdisplay <- function(
   x,
   plot.type = c("partial", "histogram", "scatter", "spectrum"),
   points = TRUE,
   ci.type = c("white", "ma"),
-  lag.max,
+  lag.max = NULL,
   na.action = na.contiguous,
   main = NULL,
   xlab = "",
@@ -57,8 +56,12 @@ tsdisplay <- function(
   plot.type <- match.arg(plot.type)
   ci.type <- match.arg(ci.type)
 
-  def.par <- par(no.readonly = TRUE) # save default, for resetting...
-  nf <- layout(matrix(c(1, 1, 2, 3), 2, 2, byrow = TRUE))
+  def.par <- par(no.readonly = TRUE)
+  on.exit({
+    par(def.par)
+    layout(1)
+  })
+  layout(matrix(c(1, 1, 2, 3), 2, 2, byrow = TRUE))
 
   if (is.null(main)) {
     main <- deparse1(substitute(x))
@@ -66,7 +69,7 @@ tsdisplay <- function(
   if (!is.ts(x)) {
     x <- ts(x)
   }
-  if (missing(lag.max)) {
+  if (is.null(lag.max)) {
     lag.max <- round(min(
       max(10 * log10(length(x)), 3 * frequency(x)),
       length(x) / 3
@@ -110,7 +113,7 @@ tsdisplay <- function(
     ylim <- range(ylim, junk2$acf)
   }
 
-  oldpar <- par(mar = c(5, 4.1, 1.5, 2))
+  par(mar = c(5, 4.1, 1.5, 2))
   plot(
     junk1,
     ylim = ylim,
@@ -143,15 +146,13 @@ tsdisplay <- function(
       ...
     )
   }
-  par(def.par)
-  layout(1)
   invisible()
 }
 
 
 #' Seasonal plot
 #'
-#' Plots a seasonal plot as described in Hyndman and Athanasopoulos (2014,
+#' Plots a seasonal plot as described in Hyndman and Athanasopoulos (2018,
 #' chapter 2). This is like a time plot except that the data are plotted
 #' against the seasons in separate years.
 #'
@@ -179,7 +180,6 @@ tsdisplay <- function(
 #' @keywords ts
 #' @examples
 #' seasonplot(AirPassengers, col = rainbow(12), year.labels = TRUE)
-#'
 #' @export
 seasonplot <- function(
   x,
@@ -188,23 +188,25 @@ seasonplot <- function(
   year.labels = FALSE,
   year.labels.left = FALSE,
   type = "o",
-  main,
+  main = NULL,
   xlab = NULL,
   ylab = "",
   col = 1,
   labelgap = 0.1,
   ...
 ) {
-  if (missing(main)) {
+  if (is.null(main)) {
     main <- paste("Seasonal plot:", deparse1(substitute(x)))
   }
 
   # Check data are seasonal and convert to integer seasonality
   if (missing(s)) {
-    s <- round(frequency(x))
-  }
-  if (s <= 1) {
-    stop("Data are not seasonal")
+    s <- seasonal_period(x)
+    if (s <= 1) {
+      stop("`x` must be a seasonal time series.")
+    }
+  } else if (s <= 1) {
+    stop("`s` must be greater than 1.")
   }
 
   tspx <- tsp(x)
@@ -214,11 +216,11 @@ seasonplot <- function(
   tsx <- x
   startperiod <- round(cycle(x)[1])
   if (startperiod > 1) {
-    x <- c(rep(NA, startperiod - 1), x)
+    x <- c(rep(NA_real_, startperiod - 1), x)
   }
-  x <- c(x, rep(NA, s - length(x) %% s))
+  x <- c(x, rep(NA_real_, s - length(x) %% s))
   Season <- rep(c(1:s, NA), length(x) / s)
-  xnew <- rep(NA, length(x))
+  xnew <- rep(NA_real_, length(x))
   xnew[!is.na(Season)] <- x
 
   if (s == 12) {
@@ -248,12 +250,8 @@ seasonplot <- function(
     xLab <- "Season"
   }
 
-  if (is.null(xlab)) {
-    xlab <- xLab
-  }
-  if (is.null(season.labels)) {
-    season.labels <- labs
-  }
+  xlab <- xlab %||% xLab
+  season.labels <- season.labels %||% labs
   if (year.labels) {
     xlim <- c(1 - labelgap, s + 0.4 + labelgap)
   } else {
@@ -275,7 +273,7 @@ seasonplot <- function(
     ...
   )
   nn <- length(Season) / s
-  col <- rep(col, nn)[1:nn]
+  col <- rep_len(col, nn)
   for (i in 0:(nn - 1)) {
     lines(
       Season[(i * (s + 1) + 1):((s + 1) * (i + 1))],

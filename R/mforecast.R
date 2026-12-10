@@ -6,7 +6,7 @@ is.mforecast <- function(x) {
 
 mlmsplit <- function(x, index = NULL) {
   if (is.null(index)) {
-    stop("Must select lm using index=integer(1)")
+    stop("`index` must be a single integer selecting the `lm` model.")
   }
   mfit <- match(
     c("coefficients", "residuals", "effects", "fitted.values"),
@@ -23,7 +23,7 @@ mlmsplit <- function(x, index = NULL) {
   x$model[[y]] <- x$model[[y]][, index]
   colnames(x$model)[y] <- yName
   attr(x$model, "terms") <- terms(
-    reformulate(attr(x$terms, "term.labels"), response = yName),
+    reformulate(labels(x$terms), response = yName),
     data = x$model
   )
 
@@ -77,7 +77,6 @@ mlmsplit <- function(x, index = NULL) {
 #' @author Mitchell O'Hara-Wild
 #' @seealso [tslm()], [forecast.lm()], [stats::lm()].
 #' @examples
-#'
 #' lungDeaths <- cbind(mdeaths, fdeaths)
 #' fit <- tslm(lungDeaths ~ trend + season)
 #' fcast <- forecast(fit, h = 10)
@@ -86,7 +85,6 @@ mlmsplit <- function(x, index = NULL) {
 #' carmpg <- mtcars[, "mpg"]
 #' fit <- lm(carPower ~ carmpg)
 #' fcast <- forecast(fit, newdata = data.frame(carmpg = 30))
-#'
 #' @export
 forecast.mlm <- function(
   object,
@@ -95,10 +93,11 @@ forecast.mlm <- function(
   level = c(80, 95),
   fan = FALSE,
   lambda = object$lambda,
-  biasadj = attr(object$lambda, "biasadj"),
+  biasadj = attr(lambda, "biasadj"),
   ts = TRUE,
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   out <- list(
     model = object,
     forecast = vector("list", NCOL(object$coefficients))
@@ -199,19 +198,19 @@ forecast.mts <- function(
     )
     out$forecast[[i]]$series <- colnames(object)[i]
   }
-  out$method <- vapply(out$forecast, function(x) x$method, character(1))
+  out$method <- vapply(out$forecast, \(x) x$method, character(1))
   names(out$forecast) <- names(out$method) <- colnames(object)
   structure(out, class = "mforecast")
 }
 
 #' @export
 print.mforecast <- function(x, ...) {
-  lapply(x$forecast, function(x) {
-    cat(paste0(x$series, "\n"))
-    print(x)
+  for (fc in x$forecast) {
+    cat(fc$series, "\n", sep = "")
+    print(fc)
     cat("\n")
-  })
-  invisible()
+  }
+  invisible(x)
 }
 
 
@@ -228,11 +227,11 @@ print.mforecast <- function(x, ...) {
 #' specify a vector of titles for each plot.
 #' @param xlab X-axis label. For autoplot, specify a vector of labels for each
 #' plot.
-#' @param PI If `FALSE`, confidence intervals will not be plotted, giving
+#' @param PI If `FALSE`, prediction intervals will not be plotted, giving
 #' only the forecast line.
 #' @param facets If `TRUE`, multiple time series will be faceted. If
 #' `FALSE`, each series will be assigned a colour.
-#' @param colour If `TRUE`, the time series will be assigned a colour aesthetic
+#' @param colour If `TRUE`, the time series will be assigned a colour aesthetic.
 #' @param series Matches an unidentified forecast layer with a coloured object
 #' on the plot.
 #' @param ... additional arguments to each individual `plot`.
@@ -257,7 +256,6 @@ print.mforecast <- function(x, ...) {
 #' fcast <- forecast(fit, newdata = data.frame(carmpg = 30))
 #' plot(fcast, xlab = "Year")
 #' autoplot(fcast, xlab = rep("Year", 2))
-#'
 #' @export
 plot.mforecast <- function(
   x,
@@ -288,7 +286,7 @@ summary.mforecast <- function(object, ...) {
 #' @export
 print.summary.mforecast <- function(x, ...) {
   cat(paste("\nForecast method:", unique(x$method)))
-  cat(paste("\n\nModel Information:\n"))
+  cat("\n\nModel Information:\n")
   print(x$model)
   cat("\nError measures:\n")
   print(accuracy(x))

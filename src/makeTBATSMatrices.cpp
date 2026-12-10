@@ -3,7 +3,7 @@
 
 using namespace Rcpp;
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 List makeTBATSWMatrix(const Nullable<double> &smallPhi,
                       const Nullable<IntegerVector> &kVector,
                       const Nullable<NumericVector> &arCoefs,
@@ -67,36 +67,22 @@ List makeTBATSWMatrix(const Nullable<double> &smallPhi,
     }
   }
 
-  return List::create(
-    Named("w") = wTranspose.t(),
-    Named("w.transpose") = wTranspose
-  );
+  return List::create(Named("w.transpose") = wTranspose);
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 arma::mat makeCIMatrix(int k, double m) {
-  const double pi = arma::datum::pi;
-  arma::mat C(k, k, arma::fill::zeros);
-
-  for (int j = 1; j <= k; j++) {
-    C(j - 1, j - 1) = std::cos((2 * pi * j) / m);
-  }
-  return C;
+  const arma::vec j = arma::regspace(1, 1, k);
+  return arma::diagmat(arma::cos((2 * arma::datum::pi / m) * j));
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 arma::mat makeSIMatrix(int k, double m) {
-  const double pi = arma::datum::pi;
-  arma::mat S(k, k, arma::fill::zeros);
-
-  for (int j = 1; j <= k; j++) {
-    double lambda = (2 * pi * j) / m;
-    S(j - 1, j - 1) = std::sin(lambda);
-  }
-  return S;
+  const arma::vec j = arma::regspace(1, 1, k);
+  return arma::diagmat(arma::sin((2 * arma::datum::pi / m) * j));
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 arma::mat makeAIMatrix(const arma::mat &C, const arma::mat &S, int k) {
   arma::mat A(k * 2, k * 2);
 

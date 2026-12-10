@@ -4,7 +4,7 @@
 #'
 #' Fits a Gaussian iid model to a univariate time series.
 #'
-#' The model assumes that the data are independent and identically distributed
+#' The model assumes that the data are independent and identically distributed:
 #'
 #' \deqn{Y_t \sim N(\mu,\sigma^2)}{Y[t] ~ N(mu, sigma^2)}
 #'
@@ -14,9 +14,9 @@
 #'
 #' where \eqn{\mu}{mu} is estimated by the sample mean.
 #'
-#' The function [summary()] is used to obtain and print a summary of the
-#' results, while the function [plot()] produces a plot of the forecasts and
-#' prediction intervals.
+#' The function [base::summary()] is used to obtain and print a summary of
+#' the results, while the function [base::plot()] produces a plot of the
+#' forecasts and prediction intervals.
 #' The generic accessor functions [stats::fitted()] and [stats::residuals()]
 #' extract useful features of the object returned by [mean_model()].
 #'
@@ -33,7 +33,7 @@
 mean_model <- function(y, lambda = NULL, biasadj = FALSE) {
   seriesname <- deparse1(substitute(y))
   if (inherits(y, c("data.frame", "list", "matrix", "mts"))) {
-    stop("y should be a univariate time series")
+    stop("`y` must be a univariate time series.")
   }
   y <- as.ts(y)
   orig.y <- y
@@ -42,10 +42,10 @@ mean_model <- function(y, lambda = NULL, biasadj = FALSE) {
     lambda <- attr(y, "lambda")
     attr(lambda, "biasadj") <- biasadj
   }
-  n <- length(y)
+  n <- sum(!is.na(y))
   mu <- mean(y, na.rm = TRUE)
   s <- sd(y, na.rm = TRUE)
-  fits <- rep(mu, n)
+  fits <- rep(mu, length(y))
   res <- y - fits
   fits <- copy_msts(y, fits)
   res <- copy_msts(y, res)
@@ -101,14 +101,15 @@ forecast.mean_model <- function(
   level = c(80, 95),
   fan = FALSE,
   lambda = object$lambda,
-  biasadj = attr(object$lambda, "biasadj"),
+  biasadj = attr(lambda, "biasadj"),
   bootstrap = FALSE,
   npaths = 5000,
   ...
 ) {
-  n <- length(object$y)
+  biasadj <- biasadj %||% FALSE
+  n <- sum(!is.na(object$residuals))
   f <- rep(object$mu, h)
-  level <- getConfLevel(level, fan)
+  level <- get_conf_level(level, fan)
   nconf <- length(level)
   if (bootstrap) {
     res <- object$residuals
@@ -119,10 +120,17 @@ forecast.mean_model <- function(
       nrow = h
     )
     sim <- sweep(sim, 1, f, "+")
-    lower <- t(apply(sim, 1, quantile, prob = .5 - level / 200))
-    upper <- t(apply(sim, 1, quantile, prob = .5 + level / 200))
+    lower <- apply(sim, 1, quantile, prob = .5 - level / 200)
+    upper <- apply(sim, 1, quantile, prob = .5 + level / 200)
+    if (nconf > 1L) {
+      lower <- t(lower)
+      upper <- t(upper)
+    } else {
+      lower <- matrix(lower, ncol = 1)
+      upper <- matrix(upper, ncol = 1)
+    }
   } else {
-    lower <- upper <- matrix(NA, nrow = h, ncol = nconf)
+    lower <- upper <- matrix(NA_real_, nrow = h, ncol = nconf)
     for (i in seq_len(nconf)) {
       if (n > 1) {
         tfrac <- qt(0.5 - level[i] / 200, n - 1)
@@ -182,14 +190,15 @@ meanf <- function(
   npaths = 5000,
   x = y
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   fit <- mean_model(y = x, lambda = lambda, biasadj = biasadj)
-  fit$series <- deparse1(substitute(y))
+  fit$series <- yname
   forecast(
     fit,
     h = h,
     level = level,
     fan = fan,
-    lambda = lambda,
+    lambda = fit$lambda,
     biasadj = biasadj,
     bootstrap = bootstrap,
     npaths = npaths

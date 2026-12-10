@@ -12,14 +12,14 @@ testaccuracy <- function(f, x, test, d, D) {
     if (responsevar %in% colnames(x)) {
       x <- x[, responsevar]
     } else {
-      stop("I can't figure out what data to use.")
+      stop("Can't find the response variable in `x`.")
     }
   }
   if (is.list(f)) {
     if ("mean" %in% names(f)) {
       f <- f$mean
     } else {
-      stop("Unknown list structure")
+      stop("`object` must contain a `mean` component.")
     }
   }
   if (is.ts(x) && is.ts(f)) {
@@ -37,28 +37,24 @@ testaccuracy <- function(f, x, test, d, D) {
   if (is.null(test)) {
     test <- 1:n
   } else if (min(test) < 1 || max(test) > n) {
-    warning("test elements must be within sample")
+    warning("`test` elements must be within the sample.")
     test <- test[test >= 1 & test <= n]
   }
-
-  ff <- f
-  xx <- x
 
   # Check length of f
   if (length(f) < n) {
     stop("Not enough forecasts. Check that forecasts and test data match.")
   }
 
-  error <- (xx - ff[1:n])[test]
-  pe <- error / xx[test] * 100
+  error <- (x - f[1:n])[test]
+  pe <- error / x[test] * 100
 
   me <- mean(error, na.rm = TRUE)
   mse <- mean(error^2, na.rm = TRUE)
   mae <- mean(abs(error), na.rm = TRUE)
   mape <- mean(abs(pe), na.rm = TRUE)
   mpe <- mean(pe, na.rm = TRUE)
-  out <- c(me, sqrt(mse), mae, mpe, mape)
-  names(out) <- c("ME", "RMSE", "MAE", "MPE", "MAPE")
+  out <- c(ME = me, RMSE = sqrt(mse), MAE = mae, MPE = mpe, MAPE = mape)
 
   # Compute MASE if historical data available
   if (!is.null(dx)) {
@@ -82,27 +78,20 @@ testaccuracy <- function(f, x, test, d, D) {
       scale <- mean(abs(dx - mean(dx, na.rm = TRUE)), na.rm = TRUE)
     }
     mase <- mean(abs(error / scale), na.rm = TRUE)
-    out <- c(out, mase)
-    names(out)[length(out)] <- "MASE"
+    out <- c(out, MASE = mase)
   }
 
   # Additional time series measures
   if (!is.null(tsp(x)) && n > 1) {
-    fpe <- (c(ff[2:n]) / c(xx[1:(n - 1)]) - 1)[test - 1]
-    ape <- (c(xx[2:n]) / c(xx[1:(n - 1)]) - 1)[test - 1]
+    fpe <- (c(f[2:n]) / c(x[1:(n - 1)]) - 1)[test - 1]
+    ape <- (c(x[2:n]) / c(x[1:(n - 1)]) - 1)[test - 1]
     theil <- sqrt(sum((fpe - ape)^2, na.rm = TRUE) / sum(ape^2, na.rm = TRUE))
     if (length(error) > 1) {
-      r1 <- acf(error, plot = FALSE, lag.max = 2, na.action = na.pass)$acf[
-        2,
-        1,
-        1
-      ]
+      r1 <- acf(error, plot = FALSE, lag.max = 2, na.action = na.pass)$acf[2]
     } else {
       r1 <- NA
     }
-    nj <- length(out)
-    out <- c(out, r1, theil)
-    names(out)[nj + (1:2)] <- c("ACF1", "Theil's U")
+    out <- c(out, ACF1 = r1, "Theil's U" = theil)
   }
 
   out
@@ -110,8 +99,6 @@ testaccuracy <- function(f, x, test, d, D) {
 
 trainingaccuracy <- function(f, test, d, D) {
   # Make sure x is an element of f when f is a fitted model rather than a forecast
-  # if(!is.list(f))
-  #  stop("f must be a forecast object or a time series model object.")
   dx <- getResponse(f)
   if (is.splineforecast(f) || inherits(f, "spline_model")) {
     fits <- f$onestepf
@@ -122,10 +109,10 @@ trainingaccuracy <- function(f, test, d, D) {
   res <- dx - fits
   n <- length(res)
   if (is.null(test) && n > 0) {
-    test <- seq(n)
+    test <- seq_len(n)
   }
   if (min(test) < 1 || max(test) > n) {
-    warning("test elements must be within sample")
+    warning("`test` elements must be within the sample.")
     test <- test[test >= 1 & test <= n]
   }
 
@@ -140,8 +127,7 @@ trainingaccuracy <- function(f, test, d, D) {
   mae <- mean(abs(res), na.rm = TRUE)
   mape <- mean(abs(pe), na.rm = TRUE)
   mpe <- mean(pe, na.rm = TRUE)
-  out <- c(me, sqrt(mse), mae, mpe, mape)
-  names(out) <- c("ME", "RMSE", "MAE", "MPE", "MAPE")
+  out <- c(ME = me, RMSE = sqrt(mse), MAE = mae, MPE = mpe, MAPE = mape)
 
   # Compute MASE if historical data available
   if (!is.null(dx)) {
@@ -164,24 +150,17 @@ trainingaccuracy <- function(f, test, d, D) {
       scale <- mean(abs(dx - mean(dx, na.rm = TRUE)), na.rm = TRUE)
     }
     mase <- mean(abs(res / scale), na.rm = TRUE)
-    out <- c(out, mase)
-    names(out)[length(out)] <- "MASE"
+    out <- c(out, MASE = mase)
   }
 
   # Additional time series measures
   if (!is.null(tspdx)) {
     if (length(res) > 1) {
-      r1 <- acf(res, plot = FALSE, lag.max = 2, na.action = na.pass)$acf[
-        2,
-        1,
-        1
-      ]
+      r1 <- acf(res, plot = FALSE, lag.max = 2, na.action = na.pass)$acf[2]
     } else {
       r1 <- NA
     }
-    nj <- length(out)
-    out <- c(out, r1)
-    names(out)[nj + 1] <- "ACF1"
+    out <- c(out, ACF1 = r1)
   }
 
   out
@@ -191,10 +170,10 @@ trainingaccuracy <- function(f, test, d, D) {
 #'
 #' Returns range of summary measures of the forecast accuracy. If `x` is
 #' provided, the function measures test set forecast accuracy
-#' based on `x - f`. If `x` is not provided, the function only produces
+#' based on `x - object`. If `x` is not provided, the function only produces
 #' training set accuracy measures of the forecasts based on
-#' `f["x"] - fitted(f)`. All measures are defined and discussed in Hyndman
-#' and Koehler (2006).
+#' `object[["x"]] - fitted(object)`. All measures are defined and discussed in
+#' Hyndman and Koehler (2006).
 #'
 #' The measures calculated are:
 #' \itemize{
@@ -205,23 +184,24 @@ trainingaccuracy <- function(f, test, d, D) {
 #'   \item MAPE: Mean Absolute Percentage Error
 #'   \item MASE: Mean Absolute Scaled Error
 #'   \item ACF1: Autocorrelation of errors at lag 1.
+#'   \item Theil's U: Theil's U statistic.
 #' }
 #' By default, the MASE calculation is scaled using MAE of training set naive
 #' forecasts for non-seasonal time series, training set seasonal naive forecasts
 #' for seasonal time series and training set mean forecasts for non-time series data.
-#' If `f` is a numerical vector rather than a `forecast` object, the MASE
+#' If `object` is a numerical vector rather than a `forecast` object, the MASE
 #' will not be returned as the training data will not be available.
 #'
-#' See Hyndman and Koehler (2006) and Hyndman and Athanasopoulos (2014, Section
-#' 2.5) for further details.
+#' See Hyndman and Koehler (2006) and Hyndman and Athanasopoulos (2018, Section
+#' 3.4) for further details.
 #'
 #' @param object An object of class `forecast`, or a numerical vector
 #' containing forecasts. It will also work with `Arima`, `ets` and
 #' `lm` objects if `x` is omitted -- in which case training set accuracy
 #' measures are returned.
 #' @param x An optional numerical vector containing actual values of the same
-#' length as object, or a time series overlapping with the times of `f`.
-#' @param test Indicator of which elements of `x` and `f` to test. If
+#' length as object, or a time series overlapping with the times of `object`.
+#' @param test Indicator of which elements of `x` and `object` to test. If
 #' `test` is `NULL`, all elements are used. Otherwise test is a
 #' numeric vector containing the indices of the elements to use in the test.
 #' @param d An integer indicating the number of lag-1 differences to be used
@@ -240,7 +220,7 @@ trainingaccuracy <- function(f, test, d, D) {
 #' Hyndman, R.J. and Athanasopoulos, G. (2018)
 #' "Forecasting: principles and practice", 2nd ed., OTexts, Melbourne, Australia.
 #' Section 3.4 "Evaluating forecast accuracy".
-#' \url{https://otexts.com/fpp2/accuracy.html}.
+#' \url{https://otexts.com/fpp2/toolbox.html#sec-accuracy}.
 #' @keywords ts
 #' @examples
 #' fit1 <- rwf(EuStockMarkets[1:200, 1], h = 100)
@@ -252,58 +232,34 @@ trainingaccuracy <- function(f, test, d, D) {
 #' plot(fit1)
 #' lines(EuStockMarkets[1:300, 1])
 #' @export
-accuracy.forecast <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.forecast <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   trainset <- is.list(object)
   testset <- !missing(x)
   if (testset && !is.null(test)) {
     trainset <- FALSE
   }
   if (!trainset && !testset) {
-    stop("Unable to compute forecast accuracy measures")
+    stop("Can't compute forecast accuracy measures.")
   }
 
   # Find d and D
-  if (is.null(D) && is.null(d)) {
-    if (testset) {
-      d <- as.numeric(frequency(x) == 1)
-      D <- as.numeric(frequency(x) > 1)
-    } else if (trainset) {
-      if (!is.null(object$mean)) {
-        d <- as.numeric(frequency(object$mean) == 1)
-        D <- as.numeric(frequency(object$mean) > 1)
-      } else {
-        y <- getResponse(object)
-        d <- as.numeric(frequency(y) == 1)
-        D <- as.numeric(frequency(y) > 1)
-      }
+  if (is.null(d) || is.null(D)) {
+    freq <- if (testset) {
+      frequency(x)
+    } else if (!is.null(object$mean)) {
+      frequency(object$mean)
     } else {
-      d <- as.numeric(frequency(object) == 1)
-      D <- as.numeric(frequency(object) > 1)
+      frequency(getResponse(object))
     }
+    d <- d %||% as.numeric(freq == 1)
+    D <- D %||% as.numeric(freq > 1)
   }
 
-  if (trainset) {
-    trainout <- trainingaccuracy(object, test, d, D)
-    trainnames <- names(trainout)
-  } else {
-    trainnames <- NULL
-  }
-  if (testset) {
-    testout <- testaccuracy(object, x, test, d, D)
-    testnames <- names(testout)
-  } else {
-    testnames <- NULL
-  }
-  outnames <- unique(c(trainnames, testnames))
+  trainout <- if (trainset) trainingaccuracy(object, test, d, D)
+  testout <- if (testset) testaccuracy(object, x, test, d, D)
+  outnames <- unique(c(names(trainout), names(testout)))
 
-  out <- matrix(NA, nrow = 2, ncol = length(outnames))
+  out <- matrix(NA_real_, nrow = 2, ncol = length(outnames))
   colnames(out) <- outnames
   rownames(out) <- c("Training set", "Test set")
   if (trainset) {
@@ -349,65 +305,30 @@ accuracy.mforecast <- function(
 
 #' @rdname accuracy.forecast
 #' @export
-accuracy.fc_model <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.fc_model <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   accuracy.forecast(object, x, test, d, D, ...)
 }
 
 #' @rdname accuracy.forecast
 #' @export
-accuracy.Arima <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.Arima <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   accuracy.forecast(object, x, test, d, D, ...)
 }
 
 #' @rdname accuracy.forecast
 #' @export
-accuracy.lm <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.lm <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   accuracy.forecast(object, x, test, d, D, ...)
 }
 
 #' @rdname accuracy.forecast
 #' @export
-accuracy.ts <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.ts <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   accuracy.forecast(object, x, test, d, D, ...)
 }
 
 #' @rdname accuracy.forecast
 #' @export
-accuracy.numeric <- function(
-  object,
-  x,
-  test = NULL,
-  d = NULL,
-  D = NULL,
-  ...
-) {
+accuracy.numeric <- function(object, x, test = NULL, d = NULL, D = NULL, ...) {
   accuracy.forecast(object, x, test, d, D, ...)
 }

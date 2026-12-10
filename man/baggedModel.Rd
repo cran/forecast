@@ -39,14 +39,14 @@ The bagged model forecasting method.
 }
 \details{
 This function implements the bagged model forecasting method described in
-Bergmeir et al. By default, the \code{\link[=ets]{ets()}} function is applied to all
+Bergmeir et al. (2016). By default, the \code{\link[=ets]{ets()}} function is applied to all
 bootstrapped series. Base models other than \code{\link[=ets]{ets()}} can be given by the
 parameter \code{fn}. Using the default parameters, the function
 \code{\link[=bld.mbb.bootstrap]{bld.mbb.bootstrap()}} is used to calculate the bootstrapped series
 with the Box-Cox and Loess-based decomposition (BLD) bootstrap. The function
 \code{\link[=forecast.baggedModel]{forecast.baggedModel()}} can then be used to calculate forecasts.
 
-\code{baggedETS} is a wrapper for \code{baggedModel}, setting \code{fn} to "ets".
+\code{baggedETS} is a wrapper for \code{baggedModel}, setting \code{fn} to \code{\link[=ets]{ets()}}.
 This function is included for backwards compatibility only, and may be
 deprecated in the future.
 }
@@ -54,7 +54,6 @@ deprecated in the future.
 fit <- baggedModel(WWWusage)
 fcast <- forecast(fit)
 plot(fcast)
-
 }
 \references{
 Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging

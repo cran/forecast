@@ -9,7 +9,7 @@ gghistogram(
   add.normal = FALSE,
   add.kde = FALSE,
   add.rug = TRUE,
-  bins,
+  bins = NULL,
   boundary = 0
 )
 }
@@ -23,7 +23,7 @@ gghistogram(
 \item{add.rug}{Add a rug plot on the horizontal axis}
 
 \item{bins}{The number of bins to use for the histogram. Selected by default
-using the Friedman-Diaconis rule given by \code{\link[grDevices:nclass]{grDevices::nclass.FD()}}}
+using the Friedman-Diaconis rule given by \code{\link[grDevices:nclass.FD]{grDevices::nclass.FD()}}}
 
 \item{boundary}{A boundary between two bins.}
 }
@@ -34,9 +34,7 @@ None.
 Plots a histogram and density estimates using ggplot.
 }
 \examples{
-
 gghistogram(lynx, add.kde = TRUE)
-
 }
 \seealso{
 \code{\link[graphics:hist]{graphics::hist()}}, \code{\link[ggplot2:geom_histogram]{ggplot2::geom_histogram()}}

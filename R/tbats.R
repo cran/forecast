@@ -16,7 +16,7 @@
 #' parameters.
 #' @return An object with class `c("tbats", "bats")`. The generic accessor
 #' functions `fitted.values()` and `residuals()` extract useful features
-#' of the value returned by [bats()] and associated functions. The fitted
+#' of the value returned by [tbats()] and associated functions. The fitted
 #' model is designated TBATS(omega, p,q, phi, <m1,k1>,...,<mJ,kJ>) where omega
 #' is the Box-Cox parameter and phi is the damping parameter; the error is
 #' modelled as an ARMA(p,q) process and m1,...,mJ list the seasonal periods
@@ -30,7 +30,6 @@
 #' \bold{106}(496), 1513-1527.
 #' @keywords ts
 #' @examples
-#'
 #' \dontrun{
 #' fit <- tbats(USAccDeaths)
 #' plot(forecast(fit))
@@ -38,7 +37,6 @@
 #' taylor.fit <- tbats(taylor)
 #' plot(forecast(taylor.fit))
 #' }
-#'
 #' @export
 tbats <- function(
   y,
@@ -51,12 +49,22 @@ tbats <- function(
   num.cores = 2,
   bc.lower = 0,
   bc.upper = 1,
-  biasadj = FALSE,
+  biasadj = NULL,
   model = NULL,
   ...
 ) {
   if (!is.numeric(y) || NCOL(y) > 1) {
-    stop("y should be a univariate time series")
+    stop("`y` must be a univariate time series.")
+  }
+  if (!is.null(model)) {
+    if (!is.bats(model)) {
+      stop(
+        "`model` must be the output of a previous call to `tbats()` or `bats()`."
+      )
+    }
+    if (is.null(model$parameters)) {
+      stop("`model` was fitted to a constant series and can't be refitted.")
+    }
   }
 
   seriesname <- deparse1(substitute(y))
@@ -74,13 +82,11 @@ tbats <- function(
       y <- as.ts(y)
       seasonal.periods <- 1
     }
-  } else {
+  } else if (!is.ts(y)) {
     # Add ts attributes
-    if (!is.ts(y)) {
-      y <- msts(y, seasonal.periods)
-    }
+    y <- msts(y, seasonal.periods)
   }
-  seasonal.periods <- unique(pmax(seasonal.periods, 1))
+  seasonal.periods <- sort(unique(pmax(seasonal.periods, 1)))
   if (all(seasonal.periods == 1)) {
     seasonal.periods <- NULL
   }
@@ -89,7 +95,7 @@ tbats <- function(
   y <- na.contiguous(y)
   if (ny != length(y)) {
     warning(
-      "Missing values encountered. Using longest contiguous portion of time series"
+      "Missing values encountered, using the longest contiguous portion of the time series."
     )
     if (!is.null(attr_y$tsp)) {
       attr_y$tsp[1:2] <- range(time(y))
@@ -99,12 +105,11 @@ tbats <- function(
   # Refit model if available
   if (!is.null(model)) {
     if (inherits(model, "tbats")) {
-      refitModel <- try(fitPreviousTBATSModel(y, model = model), silent = TRUE)
-    } else if (is.bats(model)) {
-      refitModel <- bats(origy, model = model)
+      return(fitPreviousTBATSModel(y, model = model, biasadj = biasadj))
     }
-    return(refitModel)
+    return(bats(origy, model = model, biasadj = biasadj))
   }
+  biasadj <- biasadj %||% FALSE
 
   # Return constant model if required
   if (is.constant(y)) {
@@ -125,7 +130,7 @@ tbats <- function(
   }
 
   # Check for observations are positive
-  if (any((y <= 0))) {
+  if (any(y <= 0)) {
     use.box.cox <- FALSE
   }
 
@@ -157,9 +162,7 @@ tbats <- function(
     seasonal.periods <- seasonal.periods[!seasonal.mask]
   }
 
-  if (is.null(use.box.cox)) {
-    use.box.cox <- c(FALSE, TRUE)
-  }
+  use.box.cox <- use.box.cox %||% c(FALSE, TRUE)
   if (any(use.box.cox)) {
     init.box.cox <- BoxCox.lambda(y, lower = bc.lower, upper = bc.upper)
   } else {
@@ -170,9 +173,7 @@ tbats <- function(
   } else if (!use.trend) {
     use.damped.trend <- FALSE
   }
-  if (is.null(use.damped.trend)) {
-    use.damped.trend <- c(FALSE, TRUE)
-  }
+  use.damped.trend <- use.damped.trend %||% c(FALSE, TRUE)
   # Set a vector of model params for later comparison
   model.params <- logical(3)
   model.params[1] <- any(use.box.cox)
@@ -183,36 +184,41 @@ tbats <- function(
   k.vector <- rep(1, length(seasonal.periods))
 
   if (use.parallel) {
-    if (is.null(num.cores)) {
-      num.cores <- detectCores()
-    }
+    num.cores <- num.cores %||% detectCores()
     clus <- makeCluster(num.cores)
+    on.exit(stopCluster(clus), add = TRUE)
   }
 
-  best.model <- try(
-    fitSpecificTBATS(
-      y,
-      use.box.cox = model.params[1],
-      use.beta = model.params[2],
-      use.damping = model.params[3],
-      seasonal.periods = seasonal.periods,
-      k.vector = k.vector,
-      init.box.cox = init.box.cox,
-      bc.lower = bc.lower,
-      bc.upper = bc.upper,
-      biasadj = biasadj
-    ),
-    silent = TRUE
-  )
-  if (inherits(best.model, "try-error")) {
-    best.model <- list(AIC = Inf)
+  # Fit a model for a given k.vector, with AIC = Inf if the fit fails
+  fit_k <- function(k.vector) {
+    model <- try(
+      fitSpecificTBATS(
+        y = y,
+        use.box.cox = model.params[1],
+        use.beta = model.params[2],
+        use.damping = model.params[3],
+        seasonal.periods = seasonal.periods,
+        k.vector = k.vector,
+        init.box.cox = init.box.cox,
+        bc.lower = bc.lower,
+        bc.upper = bc.upper,
+        biasadj = biasadj
+      ),
+      silent = TRUE
+    )
+    if (inherits(model, "try-error")) {
+      model <- list(AIC = Inf)
+    }
+    model
   }
+
+  best.model <- fit_k(k.vector)
 
   for (i in seq_along(seasonal.periods)) {
     if (seasonal.periods[i] == 2) {
       next
     }
-    max.k <- floor(((seasonal.periods[i] - 1) / 2))
+    max.k <- floor((seasonal.periods[i] - 1) / 2)
     if (i != 1) {
       current.k <- 2
       while (current.k <= max.k) {
@@ -222,7 +228,7 @@ tbats <- function(
         }
         latter <- seasonal.periods[i] / current.k
 
-        if (any(((seasonal.periods[1:(i - 1)] %% latter) == 0))) {
+        if (any(seasonal.periods[1:(i - 1)] %% latter == 0)) {
           max.k <- current.k - 1
           break
         } else {
@@ -238,36 +244,17 @@ tbats <- function(
       k.vector[i] <- max.k
       best.model$AIC <- Inf
       repeat {
-        # old.k <- k.vector[i]
-        # k.vector[i] <- k.vector[i]-1
-        new.model <- try(
-          fitSpecificTBATS(
-            y,
-            use.box.cox = model.params[1],
-            use.beta = model.params[2],
-            use.damping = model.params[3],
-            seasonal.periods = seasonal.periods,
-            k.vector = k.vector,
-            init.box.cox = init.box.cox,
-            bc.lower = bc.lower,
-            bc.upper = bc.upper,
-            biasadj = biasadj
-          ),
-          silent = TRUE
-        )
-        if (inherits(new.model, "try-error")) {
-          new.model <- list(AIC = Inf)
-        }
+        new.model <- fit_k(k.vector)
 
         if (new.model$AIC > best.model$AIC) {
           k.vector[i] <- k.vector[i] + 1
           break
         } else {
+          best.model <- new.model
           if (k.vector[i] == 1) {
             break
           }
           k.vector[i] <- k.vector[i] - 1
-          best.model <- new.model
         }
       }
       next
@@ -285,7 +272,7 @@ tbats <- function(
         k.control.array <- rbind(step.up.k, step.down.k, k.vector)
         models.list <- clusterApplyLB(
           clus,
-          c(1:3),
+          1:3,
           parFitSpecificTBATS,
           y = y,
           box.cox = model.params[1],
@@ -302,60 +289,9 @@ tbats <- function(
         level.model <- models.list[[3]]
         down.model <- models.list[[2]]
       } else {
-        up.model <- try(
-          fitSpecificTBATS(
-            y,
-            use.box.cox = model.params[1],
-            use.beta = model.params[2],
-            use.damping = model.params[3],
-            seasonal.periods = seasonal.periods,
-            k.vector = step.up.k,
-            init.box.cox = init.box.cox,
-            bc.lower = bc.lower,
-            bc.upper = bc.upper,
-            biasadj = biasadj
-          ),
-          silent = TRUE
-        )
-        if (inherits(up.model, "try-error")) {
-          up.model <- list(AIC = Inf)
-        }
-        level.model <- try(
-          fitSpecificTBATS(
-            y,
-            use.box.cox = model.params[1],
-            use.beta = model.params[2],
-            use.damping = model.params[3],
-            seasonal.periods = seasonal.periods,
-            k.vector = k.vector,
-            init.box.cox = init.box.cox,
-            bc.lower = bc.lower,
-            bc.upper = bc.upper,
-            biasadj = biasadj
-          ),
-          silent = TRUE
-        )
-        if (inherits(level.model, "try-error")) {
-          level.model <- list(AIC = Inf)
-        }
-        down.model <- try(
-          fitSpecificTBATS(
-            y,
-            use.box.cox = model.params[1],
-            use.beta = model.params[2],
-            use.damping = model.params[3],
-            seasonal.periods = seasonal.periods,
-            k.vector = step.down.k,
-            init.box.cox = init.box.cox,
-            bc.lower = bc.lower,
-            bc.upper = bc.upper,
-            biasadj = biasadj
-          ),
-          silent = TRUE
-        )
-        if (inherits(down.model, "try-error")) {
-          down.model <- list(AIC = Inf)
-        }
+        up.model <- fit_k(step.up.k)
+        level.model <- fit_k(k.vector)
+        down.model <- fit_k(step.down.k)
       }
       # Decide the best model of the three and then follow that direction to find the optimal k
       aic.vector <- c(up.model$AIC, level.model$AIC, down.model$AIC)
@@ -365,24 +301,7 @@ tbats <- function(
         k.vector[i] <- 5
         repeat {
           k.vector[i] <- k.vector[i] - 1
-          down.model <- try(
-            fitSpecificTBATS(
-              y = y,
-              use.box.cox = model.params[1],
-              use.beta = model.params[2],
-              use.damping = model.params[3],
-              seasonal.periods = seasonal.periods,
-              k.vector = k.vector,
-              init.box.cox = init.box.cox,
-              bc.lower = bc.lower,
-              bc.upper = bc.upper,
-              biasadj = biasadj
-            ),
-            silent = TRUE
-          )
-          if (inherits(down.model, "try-error")) {
-            down.model <- list(AIC = Inf)
-          }
+          down.model <- fit_k(k.vector)
           if (down.model$AIC > best.model$AIC) {
             k.vector[i] <- k.vector[i] + 1
             break
@@ -404,24 +323,7 @@ tbats <- function(
         k.vector[i] <- 7
         repeat {
           k.vector[i] <- k.vector[i] + 1
-          up.model <- try(
-            fitSpecificTBATS(
-              y,
-              model.params[1],
-              model.params[2],
-              model.params[3],
-              seasonal.periods,
-              k.vector,
-              init.box.cox = init.box.cox,
-              bc.lower = bc.lower,
-              bc.upper = bc.upper,
-              biasadj = biasadj
-            ),
-            silent = TRUE
-          )
-          if (inherits(up.model, "try-error")) {
-            up.model <- list(AIC = Inf)
-          }
+          up.model <- fit_k(k.vector)
           if (up.model$AIC > best.model$AIC) {
             k.vector[i] <- k.vector[i] - 1
             break
@@ -441,45 +343,16 @@ tbats <- function(
     best.model <- non.seasonal.model
   }
 
-  if (
-    (length(use.box.cox) == 1) &&
-      use.trend[1] &&
-      (length(use.trend) == 1) &&
-      (length(use.damped.trend) == 1) &&
-      (use.parallel)
-  ) {
-    # In this case, there is only one alternative.
-    use.parallel <- FALSE
-    stopCluster(clus)
-  } else if (
-    (length(use.box.cox) == 1) &&
-      !use.trend[1] &&
-      (length(use.trend) == 1) &&
-      (use.parallel)
-  ) {
-    # As above, in this case, there is only one alternative.
-    use.parallel <- FALSE
-    stopCluster(clus)
-  }
+  # Set up the control array, one row per model to fit
+  control.array <- expand.grid(
+    damping = use.damped.trend,
+    trend = use.trend,
+    box.cox = use.box.cox
+  )
+  control.array <- control.array[control.array$trend | !control.array$damping, ]
 
-  if (use.parallel) {
-    # Set up the control array
-    control.array <- NULL
-    for (box.cox in use.box.cox) {
-      for (trend in use.trend) {
-        for (damping in use.damped.trend) {
-          if (!trend && damping) {
-            next
-          }
-          control.line <- c(box.cox, trend, damping)
-          if (!is.null(control.array)) {
-            control.array <- rbind(control.array, control.line)
-          } else {
-            control.array <- control.line
-          }
-        }
-      }
-    }
+  # With a single alternative there is nothing to parallelise
+  if (use.parallel && nrow(control.array) > 1) {
     models.list <- clusterApplyLB(
       clus,
       seq_len(nrow(control.array)),
@@ -497,58 +370,37 @@ tbats <- function(
       biasadj = biasadj,
       ...
     )
-    stopCluster(clus)
     ## Choose the best model
-    #### Get the AICs
-    aics <- numeric(nrow(control.array))
-    for (i in seq_len(nrow(control.array))) {
-      aics[i] <- models.list[[i]]$AIC
-    }
+    aics <- vapply(models.list, \(model) model$AIC, numeric(1))
     best.number <- which.min(aics)
     best.seasonal.model <- models.list[[best.number]]
     if (best.seasonal.model$AIC < best.model$AIC) {
       best.model <- best.seasonal.model
     }
   } else {
-    for (box.cox in use.box.cox) {
-      for (trend in use.trend) {
-        for (damping in use.damped.trend) {
-          if (all((model.params == c(box.cox, trend, damping)))) {
-            new.model <- filterTBATSSpecifics(
-              y,
-              box.cox,
-              trend,
-              damping,
-              seasonal.periods,
-              k.vector,
-              use.arma.errors,
-              aux.model = aux.model,
-              init.box.cox = init.box.cox,
-              bc.lower = bc.lower,
-              bc.upper = bc.upper,
-              biasadj = biasadj,
-              ...
-            )
-          } else if (trend || !damping) {
-            new.model <- filterTBATSSpecifics(
-              y,
-              box.cox,
-              trend,
-              damping,
-              seasonal.periods,
-              k.vector,
-              use.arma.errors,
-              init.box.cox = init.box.cox,
-              bc.lower = bc.lower,
-              bc.upper = bc.upper,
-              biasadj = biasadj,
-              ...
-            )
-          }
-          if (new.model$AIC < best.model$AIC) {
-            best.model <- new.model
-          }
-        }
+    for (i in seq_len(nrow(control.array))) {
+      box.cox <- control.array[i, "box.cox"]
+      trend <- control.array[i, "trend"]
+      damping <- control.array[i, "damping"]
+      # Reuse the model already fitted with these options
+      reuse <- all(model.params == c(box.cox, trend, damping))
+      new.model <- filterTBATSSpecifics(
+        y = y,
+        box.cox = box.cox,
+        trend = trend,
+        damping = damping,
+        seasonal.periods = seasonal.periods,
+        k.vector = k.vector,
+        use.arma.errors = use.arma.errors,
+        aux.model = if (reuse) aux.model,
+        init.box.cox = init.box.cox,
+        bc.lower = bc.lower,
+        bc.upper = bc.upper,
+        biasadj = biasadj,
+        ...
+      )
+      if (new.model$AIC < best.model$AIC) {
+        best.model <- new.model
       }
     }
   }
@@ -579,13 +431,13 @@ parFilterTBATSSpecifics <- function(
   biasadj = FALSE,
   ...
 ) {
-  box.cox <- control.array[control.number, 1]
-  trend <- control.array[control.number, 2]
-  damping <- control.array[control.number, 3]
-  if (!all((model.params == c(box.cox, trend, damping)))) {
+  box.cox <- control.array[control.number, "box.cox"]
+  trend <- control.array[control.number, "trend"]
+  damping <- control.array[control.number, "damping"]
+  if (!all(model.params == c(box.cox, trend, damping))) {
     first.model <- try(
       fitSpecificTBATS(
-        y,
+        y = y,
         use.box.cox = box.cox,
         use.beta = trend,
         use.damping = damping,
@@ -616,7 +468,7 @@ parFilterTBATSSpecifics <- function(
     if (!inherits(arma, "try-error")) {
       p <- arma$arma[1]
       q <- arma$arma[2]
-      if ((p != 0) || (q != 0)) {
+      if (p != 0 || q != 0) {
         # Did auto.arima() find any AR() or MA() coefficients?
         if (p != 0) {
           ar.coefs <- numeric(p)
@@ -631,7 +483,7 @@ parFilterTBATSSpecifics <- function(
 
         second.model <- try(
           fitSpecificTBATS(
-            y,
+            y = y,
             use.box.cox = box.cox,
             use.beta = trend,
             use.damping = damping,
@@ -684,7 +536,7 @@ parFitSpecificTBATS <- function(
 
   model <- try(
     fitSpecificTBATS(
-      y,
+      y = y,
       use.box.cox = box.cox,
       use.beta = trend,
       use.damping = damping,
@@ -721,7 +573,7 @@ filterTBATSSpecifics <- function(
   if (is.null(aux.model)) {
     first.model <- try(
       fitSpecificTBATS(
-        y,
+        y = y,
         use.box.cox = box.cox,
         use.beta = trend,
         use.damping = damping,
@@ -751,7 +603,7 @@ filterTBATSSpecifics <- function(
     if (!inherits(arma, "try-error")) {
       p <- arma$arma[1]
       q <- arma$arma[2]
-      if ((p != 0) || (q != 0)) {
+      if (p != 0 || q != 0) {
         # Did auto.arima() find any AR() or MA() coefficients?
         if (p != 0) {
           ar.coefs <- numeric(p)
@@ -766,7 +618,7 @@ filterTBATSSpecifics <- function(
 
         second.model <- try(
           fitSpecificTBATS(
-            y,
+            y = y,
             use.box.cox = box.cox,
             use.beta = trend,
             use.damping = damping,
@@ -800,33 +652,6 @@ filterTBATSSpecifics <- function(
   } else {
     return(first.model)
   }
-}
-
-makeSingleFourier <- function(j, m, T) {
-  frier <- matrix(0, nrow = T, ncol = 2)
-  for (t in seq_len(T)) {
-    frier[t, 1] <- cos((2 * pi * j) / m)
-    frier[t, 2] <- sin((2 * pi * j) / m)
-  }
-  frier
-}
-
-calcFTest <- function(
-  r.sse,
-  ur.sse,
-  num.restrictions,
-  num.u.params,
-  num.observations
-) {
-  f.stat <- ((r.sse - ur.sse) / num.restrictions) /
-    (r.sse / (num.observations - num.u.params))
-  p.value <- pf(
-    f.stat,
-    num.restrictions,
-    (num.observations - num.u.params),
-    lower.tail = FALSE
-  )
-  p.value
 }
 
 #' @rdname fitted.Arima
@@ -882,18 +707,17 @@ print.tbats <- function(x, ...) {
   cat("\nAIC: ")
   cat(x$AIC)
   cat("\n")
+  invisible(x)
 }
 
 #' @rdname plot.bats
 #'
 #' @examples
-#'
 #' \dontrun{
 #' fit <- tbats(USAccDeaths)
 #' plot(fit)
 #' autoplot(fit, range.bars = TRUE)
 #' }
-#'
 #' @export
 plot.tbats <- function(x, main = "Decomposition by TBATS model", ...) {
   out <- tbats.components(x)
@@ -916,13 +740,11 @@ plot.tbats <- function(x, main = "Decomposition by TBATS model", ...) {
 #' \bold{106}(496), 1513-1527.
 #' @keywords ts
 #' @examples
-#'
 #' \dontrun{
 #' fit <- tbats(USAccDeaths, use.parallel = FALSE)
 #' components <- tbats.components(fit)
 #' plot(components)
 #' }
-#'
 #' @export
 tbats.components <- function(x) {
   # Get original data, transform if necessary

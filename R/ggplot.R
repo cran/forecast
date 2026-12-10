@@ -3,7 +3,7 @@ globalVariables(".data")
 ggAddExtras <- function(xlab = NA, ylab = NA, main = NA) {
   dots <- eval.parent(quote(list(...)))
   extras <- list()
-  if ("xlab" %in% names(dots) || is.null(xlab) || any(!is.na(xlab))) {
+  if ("xlab" %in% names(dots) || is.null(xlab) || !all(is.na(xlab))) {
     if ("xlab" %in% names(dots)) {
       extras[[length(extras) + 1]] <- ggplot2::xlab(dots$xlab)
     } else {
@@ -13,7 +13,7 @@ ggAddExtras <- function(xlab = NA, ylab = NA, main = NA) {
       ))
     }
   }
-  if ("ylab" %in% names(dots) || is.null(ylab) || any(!is.na(ylab))) {
+  if ("ylab" %in% names(dots) || is.null(ylab) || !all(is.na(ylab))) {
     if ("ylab" %in% names(dots)) {
       extras[[length(extras) + 1]] <- ggplot2::ylab(dots$ylab)
     } else {
@@ -23,7 +23,7 @@ ggAddExtras <- function(xlab = NA, ylab = NA, main = NA) {
       ))
     }
   }
-  if ("main" %in% names(dots) || is.null(main) || any(!is.na(main))) {
+  if ("main" %in% names(dots) || is.null(main) || !all(is.na(main))) {
     if ("main" %in% names(dots)) {
       extras[[length(extras) + 1]] <- ggplot2::ggtitle(dots$main)
     } else {
@@ -42,6 +42,41 @@ ggAddExtras <- function(xlab = NA, ylab = NA, main = NA) {
   extras
 }
 
+# Bars at the right of each facet showing the relative scale of the panels
+range_bars_layer <- function(data) {
+  yranges <- vapply(
+    split(data$y, data$parts),
+    \(x) range(x, na.rm = TRUE),
+    numeric(2)
+  )
+  xranges <- range(data$datetime)
+  barmid <- colMeans(yranges)
+  barlength <- min(apply(yranges, 2, diff))
+  barwidth <- (1 / 64) * diff(xranges)
+  barpos <- data.frame(
+    left = xranges[2] + barwidth,
+    right = xranges[2] + barwidth * 2,
+    top = barmid + barlength / 2,
+    bottom = barmid - barlength / 2,
+    parts = factor(colnames(yranges), levels = levels(data$parts)),
+    datetime = xranges[2],
+    y = barmid,
+    check.names = FALSE
+  )
+  ggplot2::geom_rect(
+    ggplot2::aes(
+      xmin = .data[["left"]],
+      xmax = .data[["right"]],
+      ymax = .data[["top"]],
+      ymin = .data[["bottom"]]
+    ),
+    data = barpos,
+    fill = "gray75",
+    colour = "black",
+    linewidth = 1 / 3
+  )
+}
+
 ggtsbreaks <- function(x) {
   # Make x axis contain only whole numbers (e.g., years)
   unique(round(pretty(floor(x[1]):ceiling(x[2]))))
@@ -51,13 +86,12 @@ ggtsbreaks <- function(x) {
 #' ggplot (Partial) Autocorrelation and Cross-Correlation Function Estimation
 #' and Plotting
 #'
-#' Produces a ggplot object of their equivalent Acf, Pacf, Ccf, taperedacf and
-#' taperedpacf functions.
+#' Produces ggplot versions of the plots from [Acf()], [Pacf()], [Ccf()],
+#' [taperedacf()] and [taperedpacf()].
 #'
 #' If `autoplot` is given an `acf` or `mpacf` object, then an
 #' appropriate ggplot object will be created.
 #'
-#' ggtaperedpacf
 #' @param object Object of class `acf`.
 #' @param x a univariate or multivariate (not Ccf) numeric time series object
 #' or a numeric vector or matrix.
@@ -81,9 +115,8 @@ ggtsbreaks <- function(x) {
 #' @param ... Other plotting parameters to affect the plot.
 #' @return A ggplot object.
 #' @author Mitchell O'Hara-Wild
-#' @seealso [stats::plot.acf()] [Acf()], [stats::acf(), [taperedacf()]
+#' @seealso [stats::plot.acf()], [Acf()], [stats::acf()], [taperedacf()]
 #' @examples
-#'
 #' library(ggplot2)
 #' ggAcf(wineind)
 #' wineind |> Acf(plot = FALSE) |> autoplot()
@@ -93,11 +126,10 @@ ggtsbreaks <- function(x) {
 #' ggtaperedpacf(wineind)
 #' }
 #' ggCcf(mdeaths, fdeaths)
-#'
 #' @export
 autoplot.acf <- function(object, ci = 0.95, ...) {
   if (!inherits(object, "acf")) {
-    stop("autoplot.acf requires a acf object, use object=object")
+    stop("`object` must be an `acf` object.")
   }
 
   acf <- `dimnames<-`(object$acf, list(NULL, object$snames, object$snames))
@@ -147,17 +179,17 @@ autoplot.acf <- function(object, ci = 0.95, ...) {
     ylab <- "CCF"
     ticktype <- "ccf"
     main <- paste("Series:", object$snames)
-    nlags <- round(dim(object$lag)[1] / 2)
+    nlags <- round(nrow(object$lag) / 2)
   } else if (object$type == "partial") {
     ylab <- "PACF"
     ticktype <- "acf"
     main <- paste("Series:", object$series)
-    nlags <- dim(object$lag)[1]
+    nlags <- nrow(object$lag)
   } else if (object$type == "correlation") {
     ylab <- "ACF"
     ticktype <- "acf"
     main <- paste("Series:", object$series)
-    nlags <- dim(object$lag)[1]
+    nlags <- nrow(object$lag)
   } else {
     ylab <- NULL
   }
@@ -209,8 +241,6 @@ ggAcf <- function(
     demean = demean,
     plot = FALSE
   )
-  object$tsp <- tsp(x)
-  object$periods <- attr(x, "msts")
   object$series <- deparse1(substitute(x))
   if (plot) {
     autoplot(object, ...)
@@ -237,8 +267,6 @@ ggPacf <- function(
     demean = demean,
     plot = FALSE
   )
-  object$tsp <- tsp(x)
-  object$periods <- attr(x, "msts")
   object$series <- deparse1(substitute(x))
   if (plot) {
     autoplot(object, ...)
@@ -279,17 +307,17 @@ ggCcf <- function(
 #' @export
 autoplot.mpacf <- function(object, ...) {
   if (!inherits(object, "mpacf")) {
-    stop("autoplot.mpacf requires a mpacf object, use object=object")
+    stop("`object` must be an `mpacf` object.")
   }
   if (!is.null(object$lower)) {
     data <- data.frame(
-      Lag = 1:object$lag,
+      Lag = seq_len(object$lag),
       z = object$z,
-      sig = (object$lower < 0 & object$upper > 0),
+      sig = object$lower > 0 | object$upper < 0,
       check.names = FALSE
     )
     cidata <- data.frame(
-      Lag = rep(1:object$lag, each = 2) + c(-0.5, 0.5),
+      Lag = rep(seq_len(object$lag), each = 2) + c(-0.5, 0.5),
       z = rep(object$z, each = 2),
       upper = rep(object$upper, each = 2),
       lower = rep(object$lower, each = 2),
@@ -297,7 +325,11 @@ autoplot.mpacf <- function(object, ...) {
     )
     plotpi <- TRUE
   } else {
-    data <- data.frame(Lag = 1:object$lag, z = object$z, check.names = FALSE)
+    data <- data.frame(
+      Lag = seq_len(object$lag),
+      z = object$z,
+      check.names = FALSE
+    )
     plotpi <- FALSE
   }
   # Initialise ggplot object
@@ -342,7 +374,7 @@ autoplot.mpacf <- function(object, ...) {
   if (msts) {
     periods <- attr(object$x, "msts")
     periods <- periods[periods != freq]
-    minorbreaks <- periods * seq(-20:20)
+    minorbreaks <- periods * seq_len(41)
   } else {
     minorbreaks <- NULL
   }
@@ -380,12 +412,15 @@ ggtaperedacf <- function(
   nsim = 100,
   ...
 ) {
-  cl <- match.call()
-  if (plot) {
-    cl$plot <- FALSE
-  }
-  cl[[1]] <- quote(taperedacf)
-  object <- eval.parent(cl)
+  object <- taperedacf(
+    x,
+    lag.max = lag.max,
+    type = type,
+    plot = FALSE,
+    calc.ci = calc.ci,
+    level = level,
+    nsim = nsim
+  )
   if (plot) {
     autoplot(object, ...)
   } else {
@@ -427,7 +462,7 @@ autoplot.Arima <- function(object, type = c("both", "ar", "ma"), ...) {
     p <- length(arroots(object)$roots)
     q <- 0
   } else {
-    stop("autoplot.Arima requires an Arima object")
+    stop("`object` must be an `Arima` or `ar` object.")
   }
 
   # Remove NULL type
@@ -493,7 +528,7 @@ autoplot.Arima <- function(object, type = c("both", "ar", "ma"), ...) {
   } else {
     p <- p +
       ggplot2::facet_wrap(~type, labeller = function(labels) {
-        lapply(labels, function(x) paste("Inverse", as.character(x), "roots"))
+        lapply(labels, \(x) paste("Inverse", as.character(x), "roots"))
       })
   }
   p
@@ -514,12 +549,10 @@ autoplot.decomposed.ts <- function(
   ...
 ) {
   if (!inherits(object, "decomposed.ts")) {
-    stop("autoplot.decomposed.ts requires a decomposed.ts object")
+    stop("`object` must be a `decomposed.ts` object.")
   }
 
-  if (is.null(labels)) {
-    labels <- c("trend", "seasonal", "remainder")
-  }
+  labels <- labels %||% c("trend", "seasonal", "remainder")
 
   cn <- c("data", labels)
 
@@ -571,38 +604,7 @@ autoplot.decomposed.ts <- function(
     range.bars <- object$type == "additive"
   }
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   # Add axis labels
@@ -624,7 +626,7 @@ autoplot.decomposed.ts <- function(
 #' @export
 autoplot.ets <- function(object, range.bars = NULL, ...) {
   if (!is.ets(object)) {
-    stop("autoplot.ets requires an ets object, use object=object")
+    stop("`object` must be an `ets` object.")
   }
 
   names <- c(y = "observed", l = "level", b = "slope", s1 = "season")
@@ -656,38 +658,7 @@ autoplot.ets <- function(object, range.bars = NULL, ...) {
     range.bars <- is.null(object$lambda)
   }
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   p <- p +
@@ -702,9 +673,7 @@ autoplot.ets <- function(object, range.bars = NULL, ...) {
 #' @rdname plot.bats
 #' @export
 autoplot.tbats <- function(object, range.bars = FALSE, ...) {
-  cl <- match.call()
-  cl[[1]] <- quote(autoplot.bats)
-  eval.parent(cl)
+  NextMethod()
 }
 
 #' @rdname plot.bats
@@ -724,8 +693,7 @@ autoplot.bats <- function(object, range.bars = FALSE, ...) {
   # Initialise ggplot object
   p <- ggplot2::ggplot(
     ggplot2::aes(x = .data[["datetime"]], y = .data[["y"]]),
-    data = data,
-    ylab = ""
+    data = data
   )
 
   # Add data
@@ -733,38 +701,7 @@ autoplot.bats <- function(object, range.bars = FALSE, ...) {
   p <- p + ggplot2::facet_grid(parts ~ ., scales = "free_y", switch = "y")
 
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   p <- p +
@@ -788,7 +725,7 @@ autoplot.forecast <- function(
   ...
 ) {
   if (!is.forecast(object)) {
-    stop("autoplot.forecast requires a forecast object, use object=object")
+    stop("`object` must be a `forecast` object.")
   }
   if (is.null(object$lower) || is.null(object$upper) || is.null(object$level)) {
     PI <- FALSE
@@ -799,12 +736,9 @@ autoplot.forecast <- function(
   if (!is.null(object$model$terms) && !is.null(object$model$model)) {
     # Initialise original dataset
     mt <- object$model$terms
-    if (!is.null(object$series)) {
-      yvar <- object$series
-    } else {
-      yvar <- deparse(mt[[2]])
-    } # Perhaps a better way to do this
-    xvar <- attr(mt, "term.labels")
+    # Perhaps a better way to do this
+    yvar <- object$series %||% deparse(mt[[2]])
+    xvar <- labels(mt)
     vars <- c(yvar = yvar, xvar = xvar)
     data <- object$model$model
     colnames(data) <- names(vars)[match(colnames(data), vars)]
@@ -820,7 +754,7 @@ autoplot.forecast <- function(
         check.names = FALSE
       )
     } else {
-      stop("Could not find data")
+      stop("Can't find the data.")
     }
     if (!is.null(object$series)) {
       vars <- c(yvar = object$series)
@@ -841,7 +775,7 @@ autoplot.forecast <- function(
   if (!is.ts(object$mean)) {
     if (length(xvar) > 1) {
       stop(
-        "Forecast plot for regression models only available for a single predictor"
+        "Forecast plots for regression models are only available for a single predictor."
       )
     }
     if (NCOL(object$newdata) == 1) {
@@ -909,25 +843,21 @@ autoplot.forecast <- function(
 
     # Line of best fit
     coef <- data.frame(int = 0, m = 0, check.names = FALSE)
-    i <- match("(Intercept)", names(object$model$coefficients))
+    i <- match("(Intercept)", names(object$model$coefficients), nomatch = 0L)
     if (i != 0) {
       coef$int <- object$model$coefficients[i]
       if (NROW(object$model$coefficients) == 2) {
         coef$m <- object$model$coefficients[-i]
       }
-    } else {
-      if (NROW(object$model$coefficients) == 1) {
-        coef$m <- object$model$coefficients
-      }
+    } else if (NROW(object$model$coefficients) == 1) {
+      coef$m <- object$model$coefficients
     }
     p <- p + ggplot2::geom_abline(intercept = coef$int, slope = coef$m)
   } else {
     # Time series objects (assumed)
     if (!missing(shadecols)) {
-      warning(
-        "The `schadecols` argument is deprecated for time series forecasts.
-Interval shading is now done automatically based on the level and `fcol`.",
-        call. = FALSE
+      .Deprecated(
+        msg = "The `shadecols` argument is deprecated for time series forecasts. Interval shading is now done automatically based on the level and `fcol`."
       )
     }
     # Data points
@@ -954,31 +884,6 @@ Interval shading is now done automatically based on the level and `fcol`.",
 
     # Forecasted intervals
     p <- p + autolayer(object, PI = PI, colour = fcol, size = flwd)
-
-    # predicted <- data.frame(xvar = time(object$mean), yvar = object$mean)
-    # colnames(predicted) <- c("datetime", "ypred")
-    # if (PI) {
-    #   levels <- NROW(object$level)
-    #   interval <- data.frame(datetime = rep(predicted$datetime, levels), lower = c(object$lower), upper = c(object$upper), level = rep(object$level, each = NROW(object$mean)))
-    #   interval <- interval[order(interval$level, decreasing = TRUE), ] # Must be ordered for gg z-index
-    #   p <- p + ggplot2::geom_ribbon(ggplot2::aes_(x = ~datetime, ymin = ~lower, ymax = ~upper, group = ~-level, fill = ~level), data = interval)
-    #   if (min(object$level) < 50) {
-    #     scalelimit <- c(1, 99)
-    #   }
-    #   else {
-    #     scalelimit <- c(50, 99)
-    #   }
-    #   if (length(object$level) <= 5) {
-    #     p <- p + ggplot2::scale_fill_gradientn(breaks = object$level, colours = shadecols, limit = scalelimit, guide = "legend")
-    #   }
-    #   else {
-    #     p <- p + ggplot2::scale_fill_gradientn(colours = shadecols, limit = scalelimit)
-    #   }
-    #   # Negative group is a work around for missing z-index
-    # }
-
-    # # Forecasted points
-    # p <- p + ggplot2::geom_line(ggplot2::aes_(x = ~datetime, y = ~ypred), data = predicted, color = fcol, size = flwd)
   }
 
   p <- p + ggAddExtras(main = paste0("Forecasts from ", object$method))
@@ -995,12 +900,12 @@ autoplot.mforecast <- function(
   ...
 ) {
   if (!is.mforecast(object)) {
-    stop("autoplot.mforecast requires a mforecast object, use object=object")
+    stop("`object` must be an `mforecast` object.")
   }
   if (is.ts(object$forecast[[1]]$mean)) {
     # ts forecasts
     p <- autoplot(getResponse(object), facets = facets, colour = colour) +
-      autolayer(object, ...)
+      autolayer(object, PI = PI, ...)
     if (facets) {
       p <- p +
         ggplot2::facet_wrap(
@@ -1011,7 +916,7 @@ autoplot.mforecast <- function(
                 paste0(as.character(x), "\n", object$method[as.character(x)])
               })
             } else {
-              lapply(labels, function(x) paste0(as.character(x)))
+              lapply(labels, \(x) paste0(as.character(x)))
             }
           },
           ncol = 1,
@@ -1024,18 +929,16 @@ autoplot.mforecast <- function(
     # lm forecasts
     K <- length(object$forecast)
     if (K < 2) {
-      warning("Expected at least two plots but forecast required less.")
+      warning("Expected at least two plots but the forecast requires fewer.")
     }
 
     # Set up vector arguments
-    if (missing(PI)) {
-      PI <- rep(TRUE, K)
-    }
+    PI <- rep_len(PI, K)
 
     # Set up grid
     # ncol: Number of columns of plots
     # nrow: Number of rows needed, calculated from # of cols
-    gridlayout <- matrix(seq(1, K), ncol = 1, nrow = K)
+    gridlayout <- matrix(seq_len(K), ncol = 1, nrow = K)
 
     grid::grid.newpage()
     grid::pushViewport(grid::viewport(
@@ -1067,20 +970,19 @@ autoplot.mforecast <- function(
 #' @examples
 #' library(ggplot2)
 #' ggtsdisplay(USAccDeaths, plot.type = "scatter", theme = theme_bw())
-#'
 #' @export
 ggtsdisplay <- function(
   x,
   plot.type = c("partial", "histogram", "scatter", "spectrum"),
   points = TRUE,
   smooth = FALSE,
-  lag.max,
+  lag.max = NULL,
   na.action = na.contiguous,
   theme = NULL,
   ...
 ) {
   if (NCOL(x) > 1) {
-    stop("ggtsdisplay is only for univariate time series")
+    stop("`x` must be a univariate time series.")
   }
   plot.type <- match.arg(plot.type)
   main <- deparse1(substitute(x))
@@ -1088,7 +990,7 @@ ggtsdisplay <- function(
   if (!is.ts(x)) {
     x <- ts(x)
   }
-  if (missing(lag.max)) {
+  if (is.null(lag.max)) {
     lag.max <- round(min(
       max(10 * log10(length(x)), 3 * frequency(x)),
       length(x) / 3
@@ -1096,12 +998,9 @@ ggtsdisplay <- function(
   }
 
   dots <- list(...)
-  if (is.null(dots$xlab)) {
-    dots$xlab <- ""
-  }
-  if (is.null(dots$ylab)) {
-    dots$ylab <- ""
-  }
+  dots$xlab <- dots$xlab %||% ""
+  dots$ylab <- dots$ylab %||% ""
+  dots$main <- dots$main %||% main
   labs <- match(c("xlab", "ylab", "main"), names(dots), nomatch = 0)
 
   # Set up grid for plots
@@ -1119,10 +1018,6 @@ ggtsdisplay <- function(
   }
   if (smooth) {
     tsplot <- tsplot + ggplot2::geom_smooth(method = "loess", se = FALSE)
-  }
-  if (is.null(tsplot$labels$title)) {
-    # Add title if missing
-    tsplot <- tsplot + ggplot2::ggtitle(main)
   }
   if (!is.null(theme)) {
     tsplot <- tsplot + theme
@@ -1152,7 +1047,7 @@ ggtsdisplay <- function(
     # Match y-axis
     acfplotrange <- ggplot2::layer_scales(acfplot)$y$range$range
     pacfplotrange <- ggplot2::layer_scales(lastplot)$y$range$range
-    yrange <- range(c(acfplotrange, pacfplotrange))
+    yrange <- range(acfplotrange, pacfplotrange)
     acfplot <- acfplot + ggplot2::ylim(yrange)
     lastplot <- lastplot + ggplot2::ylim(yrange)
   } else if (plot.type == "histogram") {
@@ -1171,7 +1066,7 @@ ggtsdisplay <- function(
       ggplot2::geom_point() +
       ggplot2::labs(x = expression(Y[t - 1]), y = expression(Y[t]))
   } else if (plot.type == "spectrum") {
-    specData <- spec.ar(x, plot = FALSE)
+    specData <- spec.ar(x, plot = FALSE, na.action = na.action)
     specData <- data.frame(
       spectrum = specData$spec,
       frequency = specData$freq,
@@ -1214,11 +1109,11 @@ ggtsdisplay <- function(
 #'
 #' Plots a lag plot using ggplot.
 #'
-#' "gglagplot" will plot time series against lagged versions of
+#' `gglagplot()` will plot time series against lagged versions of
 #' themselves. Helps visualising 'auto-dependence' even when auto-correlations
 #' vanish.
 #'
-#' "gglagchull" will layer convex hulls of the lags, layered on a single
+#' `gglagchull()` will layer convex hulls of the lags, layered on a single
 #' plot. This helps visualise the change in 'auto-dependence' as lags increase.
 #'
 #' @param x a time series object (type `ts`).
@@ -1239,14 +1134,12 @@ ggtsdisplay <- function(
 #' @author Mitchell O'Hara-Wild
 #' @seealso [stats::lag.plot()]
 #' @examples
-#'
 #' gglagplot(woolyrnq)
 #' gglagplot(woolyrnq, seasonal = FALSE)
 #'
 #' lungDeaths <- cbind(mdeaths, fdeaths)
 #' gglagplot(lungDeaths, lags = 2)
 #' gglagchull(lungDeaths, lags = 6)
-#'
 #' @export
 gglagplot <- function(
   x,
@@ -1275,33 +1168,34 @@ gglagplot <- function(
     continuous <- TRUE
   }
 
-  # Make sure lags is evaluated
-  tmp <- lags
+  # Make sure lags and continuous are evaluated
+  force(lags)
+  force(continuous)
   x <- as.matrix(x)
 
   # Prepare data for plotting
   n <- NROW(x)
-  data <- data.frame()
+  data <- vector("list", NCOL(x) * length(set.lags))
+  k <- 0L
   for (i in seq_len(NCOL(x))) {
+    sname <- colnames(x)[i]
+    if (is.null(sname)) {
+      sname <- deparse(match.call()$x)
+    }
     for (lagi in set.lags) {
-      sname <- colnames(x)[i]
-      if (is.null(sname)) {
-        sname <- deparse(match.call()$x)
-      }
-      data <- rbind(
-        data,
-        data.frame(
-          lagnum = 1:(n - lagi),
-          freqcur = if (seasonal) linecol[(lagi + 1):n] else (lagi + 1):n,
-          orig = x[(lagi + 1):n, i],
-          lagged = x[1:(n - lagi), i],
-          lagVal = rep(lagi, n - lagi),
-          series = factor(rep(sname, n - lagi)),
-          check.names = FALSE
-        )
+      k <- k + 1L
+      data[[k]] <- data.frame(
+        lagnum = seq_len(n - lagi),
+        freqcur = if (seasonal) linecol[(lagi + 1):n] else (lagi + 1):n,
+        orig = x[(lagi + 1):n, i],
+        lagged = x[seq_len(n - lagi), i],
+        lagVal = rep(lagi, n - lagi),
+        series = factor(rep(sname, n - lagi)),
+        check.names = FALSE
       )
     }
   }
+  data <- do.call(rbind, data)
   if (!continuous) {
     data$freqcur <- factor(data$freqcur)
   }
@@ -1405,7 +1299,6 @@ gglagplot <- function(
 #'
 #' @examples
 #' gglagchull(woolyrnq)
-#'
 #' @export
 gglagchull <- function(
   x,
@@ -1416,18 +1309,16 @@ gglagchull <- function(
   ...
 ) {
   # Make sure lags is evaluated
-  tmp <- lags
+  force(lags)
+  xname <- deparse1(substitute(x))
   x <- as.matrix(x)
 
   # Prepare data for plotting
   n <- NROW(x)
   data <- data.frame()
   for (i in seq_len(NCOL(x))) {
+    sname <- colnames(x)[i] %||% xname
     for (lag in set.lags) {
-      sname <- colnames(x)[i]
-      if (is.null(sname)) {
-        sname <- deparse1(substitute(x))
-      }
       data <- rbind(
         data,
         data.frame(
@@ -1490,10 +1381,8 @@ gglagchull <- function(
 #' @author Mitchell O'Hara-Wild
 #' @seealso [stats::monthplot()]
 #' @examples
-#'
 #' ggsubseriesplot(AirPassengers)
 #' ggsubseriesplot(woolyrnq)
-#'
 #' @export
 ggmonthplot <- function(
   x,
@@ -1515,20 +1404,20 @@ ggsubseriesplot <- function(
   ...
 ) {
   if (!is.ts(x)) {
-    stop("ggsubseriesplot requires a ts object, use x=object")
+    stop("`x` must be a time series.")
   }
 
-  if (round(frequency(x)) <= 1) {
-    stop("Data are not seasonal")
+  if (seasonal_period(x) == 1) {
+    stop("`x` must be a seasonal time series.")
   }
 
-  if ("1" %in% dimnames(table(table(phase)))[[1]]) {
+  if (any(table(phase) == 1)) {
     stop(paste(
       "Each season requires at least 2 observations.",
       if (frequency(x) %% 1 == 0) {
-        "Your series length may be too short for this graphic."
+        "The series may be too short for this graphic."
       } else {
-        "This may be caused from specifying a time-series with non-integer frequency."
+        "This may be caused by a time series with non-integer frequency."
       }
     ))
   }
@@ -1541,12 +1430,10 @@ ggsubseriesplot <- function(
   )
   seasonwidth <- (max(data$year) - min(data$year)) * 1.05
   data$time <- data$season + 0.025 + (data$year - min(data$year)) / seasonwidth
-  avgLines <- stats::aggregate(data$y, by = list(data$season), FUN = mean)
-  colnames(avgLines) <- c("season", "avg")
-  data <- merge(data, avgLines, by = "season")
+  data <- data[!is.na(data$season), ]
+  data$avg <- stats::ave(data$y, data$season, FUN = \(x) mean(x, na.rm = TRUE))
 
   # Initialise ggplot object
-  # p <- ggplot2::ggplot(ggplot2::aes_(x=~interaction(year, season), y=~y, group=~season), data=data, na.rm=TRUE)
   p <- ggplot2::ggplot(
     ggplot2::aes(
       x = .data[["time"]],
@@ -1591,7 +1478,7 @@ ggsubseriesplot <- function(
   if (!is.null(labels)) {
     if (xfreq != length(labels)) {
       stop(
-        "The number of labels supplied is not the same as the number of seasons."
+        "The number of `labels` must match the number of seasons."
       )
     } else {
       xbreaks <- labels
@@ -1616,7 +1503,6 @@ ggsubseriesplot <- function(
 #' @examples
 #' ggseasonplot(AirPassengers, col = rainbow(12), year.labels = TRUE)
 #' ggseasonplot(AirPassengers, year.labels = TRUE, continuous = TRUE)
-#'
 #' @export
 ggseasonplot <- function(
   x,
@@ -1631,16 +1517,16 @@ ggseasonplot <- function(
   ...
 ) {
   if (!is.ts(x)) {
-    stop("autoplot.seasonplot requires a ts object, use x=object")
+    stop("`x` must be a time series.")
   }
   if (!is.null(type)) {
-    message("Plot types are not yet supported for seasonplot()")
+    message("`type` is not yet supported and will be ignored.")
   }
 
   # Check data are seasonal and convert to integer seasonality
-  s <- round(frequency(x))
-  if (s <= 1) {
-    stop("Data are not seasonal")
+  s <- seasonal_period(x)
+  if (s == 1) {
+    stop("`x` must be a seasonal time series.")
   }
 
   # Grab name for plot title
@@ -1680,7 +1566,6 @@ ggseasonplot <- function(
     ),
     data = data
   )
-  # p <- p + ggplot2::scale_x_continuous()
 
   # Add data
   p <- p + ggplot2::geom_line()
@@ -1698,9 +1583,7 @@ ggseasonplot <- function(
           ggplot2::scale_color_manual(guide = "none", values = rep(col, ncol))
       } else {
         p <- p +
-          ggplot2::scale_color_manual(
-            values = rep(col, ceiling(ncol / length(col)))[1:ncol]
-          )
+          ggplot2::scale_color_manual(values = rep(col, length.out = ncol))
       }
     }
   }
@@ -1712,9 +1595,7 @@ ggseasonplot <- function(
   if (year.labels.left) {
     yrlabL <- stats::aggregate(time ~ year, data = data, FUN = min)
     yrlabL <- cbind(yrlabL, offset = -labelgap)
-    if (year.labels) {
-      yrlab <- rbind(yrlab, yrlabL)
-    }
+    yrlab <- if (year.labels) rbind(yrlab, yrlabL) else yrlabL
   }
   if (year.labels || year.labels.left) {
     yrlab <- merge(yrlab, data)
@@ -1757,13 +1638,11 @@ ggseasonplot <- function(
 
   if (!is.null(season.labels)) {
     if (length(season.labels) != length(labs)) {
-      warning(
-        "Provided season.labels have length ",
+      warning(sprintf(
+        "Provided `season.labels` have length %d, but %d are required. Ignoring `season.labels`.",
         length(season.labels),
-        ", but ",
-        length(labs),
-        " are required. Ignoring season.labels."
-      )
+        length(labs)
+      ))
     } else {
       labs <- season.labels
     }
@@ -1791,7 +1670,7 @@ ggseasonplot <- function(
 #' @rdname plot.forecast
 #' @export
 autoplot.splineforecast <- function(object, PI = TRUE, ...) {
-  p <- autoplot(object$x) + autolayer(object)
+  p <- autoplot(object$x) + autolayer(object, PI = PI)
   p <- p + ggplot2::geom_point(size = 2)
   fit <- data.frame(
     datetime = as.numeric(time(object$fitted)),
@@ -1815,7 +1694,7 @@ autoplot.splineforecast <- function(object, PI = TRUE, ...) {
 #' @export
 autoplot.stl <- function(object, labels = NULL, range.bars = TRUE, ...) {
   if (!inherits(object, "stl")) {
-    stop("autoplot.stl requires a stl object, use x=object")
+    stop("`object` must be an `stl` object.")
   }
   # Re-order series as trend, seasonal, remainder
   object$time.series <- object$time.series[, c(
@@ -1823,9 +1702,7 @@ autoplot.stl <- function(object, labels = NULL, range.bars = TRUE, ...) {
     "seasonal",
     "remainder"
   )]
-  if (is.null(labels)) {
-    labels <- colnames(object$time.series)
-  }
+  labels <- labels %||% colnames(object$time.series)
 
   data <- object$time.series
   cn <- c("data", labels)
@@ -1864,38 +1741,7 @@ autoplot.stl <- function(object, labels = NULL, range.bars = TRUE, ...) {
 
   # Rangebars
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   # Remainder
@@ -1926,12 +1772,10 @@ autoplot.stl <- function(object, labels = NULL, range.bars = TRUE, ...) {
 #' @export
 autoplot.StructTS <- function(object, labels = NULL, range.bars = TRUE, ...) {
   if (!inherits(object, "StructTS")) {
-    stop("autoplot.StructTS requires a StructTS object.")
+    stop("`object` must be a `StructTS` object.")
   }
 
-  if (is.null(labels)) {
-    labels <- colnames(object$fitted)
-  }
+  labels <- labels %||% colnames(object$fitted)
 
   data <- object$fitted
   cn <- c("data", labels)
@@ -1957,38 +1801,7 @@ autoplot.StructTS <- function(object, labels = NULL, range.bars = TRUE, ...) {
   p <- p + ggplot2::facet_grid("parts ~ .", scales = "free_y", switch = "y")
 
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   # Add axis labels
@@ -2005,7 +1818,7 @@ autoplot.StructTS <- function(object, labels = NULL, range.bars = TRUE, ...) {
 #' Plot time series decomposition components using ggplot
 #'
 #' Produces a ggplot object of seasonally decomposed time series for objects of
-#' class `stl` (created with [stats::stl()], class `seas` (created with
+#' class `stl` (created with [stats::stl()]), class `seas` (created with
 #' [seasonal::seas()]), or class `decomposed.ts` (created with
 #' [stats::decompose()]).
 #'
@@ -2020,7 +1833,6 @@ autoplot.StructTS <- function(object, labels = NULL, range.bars = TRUE, ...) {
 #' @seealso [seasonal::seas()], [stats::stl()], [stats::decompose()],
 #' [stats::StructTS()], [stats::plot.stl()].
 #' @examples
-#'
 #' library(ggplot2)
 #' co2 |>
 #'   decompose() |>
@@ -2032,11 +1844,10 @@ autoplot.StructTS <- function(object, labels = NULL, range.bars = TRUE, ...) {
 #' library(seasonal)
 #' seas(USAccDeaths) |> autoplot()
 #' }
-#'
 #' @export
 autoplot.seas <- function(object, labels = NULL, range.bars = NULL, ...) {
   if (!inherits(object, "seas")) {
-    stop("autoplot.seas requires a seas object")
+    stop("`object` must be a `seas` object.")
   }
   if (is.null(labels)) {
     if ("seasonal" %in% colnames(object$data)) {
@@ -2057,7 +1868,7 @@ autoplot.seas <- function(object, labels = NULL, range.bars = NULL, ...) {
 
   # Is it additive or multiplicative?
   freq <- frequency(object$data)
-  sum_first_year <- try(sum(seasonal(object)[seq(freq)]), silent = TRUE)
+  sum_first_year <- try(sum(seasonal(object)[seq_len(freq)]), silent = TRUE)
   if (!inherits(sum_first_year, "try-error")) {
     int <- as.integer(sum_first_year > 0.5) # Closer to 1 than 0.
   } else {
@@ -2103,38 +1914,7 @@ autoplot.seas <- function(object, labels = NULL, range.bars = NULL, ...) {
     range.bars <- object$spc$transform$`function` == "none"
   }
   if (range.bars) {
-    yranges <- vapply(
-      split(data$y, data$parts),
-      function(x) range(x, na.rm = TRUE),
-      numeric(2)
-    )
-    xranges <- range(data$datetime)
-    barmid <- colMeans(yranges)
-    barlength <- min(apply(yranges, 2, diff))
-    barwidth <- (1 / 64) * diff(xranges)
-    barpos <- data.frame(
-      left = xranges[2] + barwidth,
-      right = xranges[2] + barwidth * 2,
-      top = barmid + barlength / 2,
-      bottom = barmid - barlength / 2,
-      parts = factor(colnames(yranges), levels = cn),
-      datetime = xranges[2],
-      y = barmid,
-      check.names = FALSE
-    )
-    p <- p +
-      ggplot2::geom_rect(
-        ggplot2::aes(
-          xmin = .data[["left"]],
-          xmax = .data[["right"]],
-          ymax = .data[["top"]],
-          ymin = .data[["bottom"]]
-        ),
-        data = barpos,
-        fill = "gray75",
-        colour = "black",
-        linewidth = 1 / 3
-      )
+    p <- p + range_bars_layer(data)
   }
 
   # Add axis labels
@@ -2150,21 +1930,22 @@ autoplot.seas <- function(object, labels = NULL, range.bars = NULL, ...) {
 #' @rdname autoplot.ts
 #' @export
 autolayer.mts <- function(object, colour = TRUE, series = NULL, ...) {
-  cl <- match.call()
-  cl[[1]] <- quote(autolayer)
-  cl$object <- quote(object[, i])
   if (length(series) != NCOL(object)) {
     if (colour) {
       message(
-        "For a multivariate time series, specify a seriesname for each time series. Defaulting to column names."
+        "For a multivariate time series, specify a `series` name for each time series. Defaulting to column names."
       )
     }
     series <- colnames(object)
   }
   out <- vector("list", NCOL(object))
   for (i in seq_along(out)) {
-    cl$series <- series[i]
-    out[[i]] <- eval(cl)
+    out[[i]] <- autolayer(
+      object[, i],
+      colour = colour,
+      series = series[i],
+      ...
+    )
   }
   out
 }
@@ -2176,7 +1957,7 @@ autolayer.msts <- function(object, series = NULL, ...) {
     class(object) <- c("mts", "ts", "matrix")
   } else {
     if (is.null(series)) {
-      series <- deparse1(substitute(series))
+      series <- deparse1(substitute(object))
     }
     class(object) <- "ts"
   }
@@ -2189,7 +1970,7 @@ autolayer.msts <- function(object, series = NULL, ...) {
 autolayer.ts <- function(object, colour = TRUE, series = NULL, ...) {
   tsdata <- data.frame(
     timeVal = as.numeric(time(object)),
-    series = if (is.null(series)) deparse1(substitute(object)) else series,
+    series = series %||% deparse1(substitute(object)),
     seriesVal = as.numeric(object),
     check.names = FALSE
   )
@@ -2255,9 +2036,6 @@ autolayer.forecast <- function(
 #' @rdname plot.mforecast
 #' @export
 autolayer.mforecast <- function(object, series = NULL, PI = TRUE, ...) {
-  cl <- match.call()
-  cl[[1]] <- quote(autolayer)
-  cl$object <- quote(object$forecast[[i]])
   if (!is.null(series)) {
     if (length(series) != length(object$forecast)) {
       series <- names(object$forecast)
@@ -2265,8 +2043,12 @@ autolayer.mforecast <- function(object, series = NULL, PI = TRUE, ...) {
   }
   out <- vector("list", length(object$forecast))
   for (i in seq_along(out)) {
-    cl$series <- series[i]
-    out[[i]] <- eval(cl)
+    out[[i]] <- autolayer(
+      object$forecast[[i]],
+      series = series[i],
+      PI = PI,
+      ...
+    )
   }
   out
 }
@@ -2275,7 +2057,7 @@ autolayer.mforecast <- function(object, series = NULL, PI = TRUE, ...) {
 #' Automatically create a ggplot for time series objects
 #'
 #' `autoplot` takes an object of type `ts` or `mts` and creates
-#' a ggplot object suitable for usage with `stat_forecast`.
+#' a ggplot object suitable for usage with [geom_forecast()].
 #'
 #' `fortify.ts` takes a `ts` object and converts it into a data frame
 #' (for usage with ggplot2).
@@ -2295,14 +2077,12 @@ autolayer.mforecast <- function(object, series = NULL, PI = TRUE, ...) {
 #' @author Mitchell O'Hara-Wild
 #' @seealso [stats::plot.ts()], [ggplot2::fortify()]
 #' @examples
-#'
 #' library(ggplot2)
 #' autoplot(USAccDeaths)
 #'
 #' lungDeaths <- cbind(mdeaths, fdeaths)
 #' autoplot(lungDeaths)
 #' autoplot(lungDeaths, facets = TRUE)
-#'
 #' @export
 autoplot.ts <- function(
   object,
@@ -2313,7 +2093,7 @@ autoplot.ts <- function(
   ...
 ) {
   if (!is.ts(object)) {
-    stop("autoplot.ts requires a ts object, use object=object")
+    stop("`object` must be a time series.")
   }
 
   # Create data frame with time as a column labelled x
@@ -2365,19 +2145,16 @@ autoplot.mts <- function(
   ...
 ) {
   if (!stats::is.mts(object)) {
-    stop("autoplot.mts requires a mts object, use x=object")
+    stop("`object` must be an `mts` object.")
   }
   if (NCOL(object) <= 1) {
     return(autoplot.ts(object, ...))
   }
 
-  cn <- colnames(object)
-  if (is.null(cn)) {
-    cn <- paste("Series", seq_len(NCOL(object)))
-  }
+  cn <- colnames(object) %||% paste("Series", seq_len(NCOL(object)))
 
   data <- data.frame(
-    y = as.numeric(c(object)),
+    y = as.numeric(object),
     x = rep(as.numeric(time(object)), NCOL(object)),
     series = factor(rep(cn, each = NROW(object)), levels = cn),
     check.names = FALSE
@@ -2451,10 +2228,10 @@ forecast2plotdf <- function(
     # Cross-sectional forecasts
     xVals <- as.numeric(model[["newdata"]][, 1]) # Only display the first column of newdata, should be generalised.
     if (NCOL(model[["newdata"]]) > 1) {
-      message("Note: only extracting first column of data")
+      message("Only extracting the first column of `newdata`.")
     }
   } else {
-    stop("Could not find forecast x axis")
+    stop("Can't find the forecast x-axis.")
   }
   Hiloc <- grep("Hi ", names(data), fixed = TRUE)
   Loloc <- grep("Lo ", names(data), fixed = TRUE)
@@ -2464,22 +2241,22 @@ forecast2plotdf <- function(
       if (length(Hiloc) > 0) {
         out <- data.frame(
           x = rep(xVals, length(Hiloc) + 1),
-          y = c(rep(NA, NROW(data) * (length(Hiloc))), data[, 1]),
+          y = c(rep(NA_real_, NROW(data) * (length(Hiloc))), data[, 1]),
           level = c(
             as.numeric(rep(
               gsub("Hi ", "", names(data)[Hiloc], fixed = TRUE),
               each = NROW(data)
             )),
-            rep(NA, NROW(data))
+            rep(NA_real_, NROW(data))
           ),
-          ymax = c(unlist(data[, Hiloc]), rep(NA, NROW(data))),
-          ymin = c(unlist(data[, Loloc]), rep(NA, NROW(data))),
+          ymax = c(unlist(data[, Hiloc]), rep(NA_real_, NROW(data))),
+          ymin = c(unlist(data[, Loloc]), rep(NA_real_, NROW(data))),
           check.names = FALSE
         )
         numInterval <- length(model$level)
       }
     } else {
-      warning("missing intervals detected, plotting point predictions only")
+      warning("Missing intervals detected, plotting point predictions only.")
       PI <- FALSE
     }
   }
@@ -2488,9 +2265,9 @@ forecast2plotdf <- function(
     out <- data.frame(
       x = xVals,
       y = as.numeric(model$mean),
-      level = rep(NA, NROW(model$mean)),
-      ymax = rep(NA, NROW(model$mean)),
-      ymin = rep(NA, NROW(model$mean)),
+      level = rep(NA_real_, NROW(model$mean)),
+      ymax = rep(NA_real_, NROW(model$mean)),
+      ymin = rep(NA_real_, NROW(model$mean)),
       check.names = FALSE
     )
     numInterval <- 0
@@ -2498,13 +2275,13 @@ forecast2plotdf <- function(
   if (!showgap) {
     if (is.null(model$x)) {
       warning(
-        "Removing the gap requires historical data, provide this via model$x. Defaulting showgap to TRUE."
+        "Removing the gap requires historical data, provide this via `model$x`. Defaulting to `showgap = TRUE`."
       )
     } else {
       intervalGap <- data.frame(
         x = rep(time(model$x)[length(model$x)], numInterval + 1),
-        y = c(model$x[length(model$x)], rep(NA, numInterval)),
-        level = c(NA, model$level)[seq_along(1:(numInterval + 1))],
+        y = c(model$x[length(model$x)], rep(NA_real_, numInterval)),
+        level = c(NA, model$level)[seq_len(numInterval + 1)],
         ymax = c(NA, rep(model$x[length(model$x)], numInterval)),
         ymin = c(NA, rep(model$x[length(model$x)], numInterval)),
         check.names = FALSE
@@ -2563,12 +2340,11 @@ StatForecast <- ggplot2::ggproto(
     if (!is.null(series)) {
       if (data$group[1] > length(series)) {
         message(
-          "Recycling series argument, please provide a series name for each time series"
+          "Recycling `series`, provide a series name for each time series."
         )
       }
-      extraInfo[["series"]] <- series[
-        (abs(data$group[1]) - 1) %% length(series) + 1
-      ]
+      g <- abs(data$group[1])
+      extraInfo[["series"]] <- series[(g - 1) %% length(series) + 1]
     }
     do.call(transform, extraInfo)
   }
@@ -2594,8 +2370,8 @@ GeomForecast <- ggplot2::ggproto(
     lwd <- min(data$size, min(size) / 4)
 
     # Calculate and set colour
-    linecol <- blendHex(data$col, "gray30", 1)
-    fillcol <- blendHex(data$col, "#CCCCCC", 0.8)
+    linecol <- blendHex(data$colour, "gray30", 1)
+    fillcol <- blendHex(data$colour, "#CCCCCC", 0.8)
 
     grid::grobTree(
       grid::rectGrob(
@@ -2603,7 +2379,7 @@ GeomForecast <- ggplot2::ggproto(
         height = grid::unit(1, "npc") - grid::unit(lwd, "mm"),
         gp = grid::gpar(
           col = fillcol,
-          fill = scales::alpha(fillcol, data$alpha),
+          fill = ggplot2::alpha(fillcol, data$alpha),
           lty = data$linetype,
           lwd = lwd * ggplot2::.pt,
           linejoin = "mitre"
@@ -2614,7 +2390,7 @@ GeomForecast <- ggplot2::ggproto(
         y = c(0.2, 0.6, 0.4, 0.9),
         gp = grid::gpar(
           col = linecol,
-          fill = scales::alpha(linecol, data$alpha),
+          fill = ggplot2::alpha(linecol, data$alpha),
           lty = data$linetype,
           lwd = lwd * ggplot2::.pt,
           linejoin = "mitre"
@@ -2624,7 +2400,6 @@ GeomForecast <- ggplot2::ggproto(
   },
 
   handle_na = function(self, data, params) {
-    ## TODO: Consider removing/changing
     data
   },
 
@@ -2637,13 +2412,11 @@ GeomForecast <- ggplot2::ggproto(
 
     # Draw forecasted points and intervals
     if (length(data) == 1) {
-      # PI=FALSE
       ggplot2:::ggname(
         "geom_forecast",
         GeomForecastPoint$draw_panel(data[[1]], panel_scales, coord)
       )
     } else {
-      # PI=TRUE
       ggplot2:::ggname(
         "geom_forecast",
         grid::addGrob(
@@ -2808,7 +2581,7 @@ GeomForecastInterval <- ggplot2::ggproto(
 #' Forecast plot
 #'
 #' Generates forecasts from `forecast.ts` and adds them to the plot.
-#' Forecasts can be modified via sending forecast specific arguments above.
+#' Forecasts can be modified by passing forecast-specific arguments via `...`.
 #'
 #' Multivariate forecasting is supported by having each time series on a
 #' different group.
@@ -2816,7 +2589,7 @@ GeomForecastInterval <- ggplot2::ggproto(
 #' You can also pass `geom_forecast` a `forecast` object to add it to
 #' the plot.
 #'
-#' The aesthetics required for the forecasting to work includes forecast
+#' The aesthetics required for the forecasting to work include forecast
 #' observations on the y axis, and the `time` of the observations on the x
 #' axis. Refer to the examples below. To automatically set up aesthetics, use
 #' `autoplot`.
@@ -2846,7 +2619,7 @@ GeomForecastInterval <- ggplot2::ggproto(
 #' than combining with them. This is most useful for helper functions that
 #' define both data and aesthetics and shouldn't inherit behaviour from the
 #' default plot specification, e.g. [ggplot2::borders()].
-#' @param PI If `FALSE`, confidence intervals will not be plotted, giving
+#' @param PI If `FALSE`, prediction intervals will not be plotted, giving
 #' only the forecast line.
 #' @param showgap If `showgap = FALSE`, the gap between the historical
 #' observations and the forecasts is removed.
@@ -2860,7 +2633,6 @@ GeomForecastInterval <- ggplot2::ggproto(
 #' @author Mitchell O'Hara-Wild
 #' @seealso [generics::forecast()], [ggplot2::ggproto()]
 #' @examples
-#'
 #' \dontrun{
 #' library(ggplot2)
 #' autoplot(USAccDeaths) + geom_forecast()
@@ -2889,7 +2661,6 @@ GeomForecastInterval <- ggplot2::ggproto(
 #' lungDeaths <- cbind(mdeaths, fdeaths)
 #' autoplot(lungDeaths) + geom_forecast(forecast(mdeaths), series = "mdeaths")
 #' }
-#'
 #' @export
 geom_forecast <- function(
   mapping = NULL,
@@ -2906,12 +2677,18 @@ geom_forecast <- function(
 ) {
   if (is.forecast(mapping) || is.mforecast(mapping)) {
     warning(
-      "Use autolayer instead of geom_forecast to add a forecast layer to your ggplot object."
+      "Use `autolayer()` instead of `geom_forecast()` to add a forecast layer to a ggplot object."
     )
-    cl <- match.call()
-    cl[[1]] <- quote(autolayer)
-    names(cl)[names(cl) == "mapping"] <- "object"
-    return(eval.parent(cl))
+    return(autolayer(
+      mapping,
+      series = series,
+      PI = PI,
+      showgap = showgap,
+      position = position,
+      na.rm = na.rm,
+      show.legend = show.legend,
+      ...
+    ))
   }
   if (is.ts(mapping)) {
     data <- data.frame(
@@ -2970,22 +2747,18 @@ geom_forecast <- function(
 #' @author Rob J Hyndman
 #' @seealso [graphics::hist()], [ggplot2::geom_histogram()]
 #' @examples
-#'
 #' gghistogram(lynx, add.kde = TRUE)
-#'
 #' @export
 gghistogram <- function(
   x,
   add.normal = FALSE,
   add.kde = FALSE,
   add.rug = TRUE,
-  bins,
+  bins = NULL,
   boundary = 0
 ) {
-  if (missing(bins)) {
-    bins <- min(500, grDevices::nclass.FD(na.exclude(x)))
-  }
-  data <- data.frame(x = as.numeric(c(x)), check.names = FALSE)
+  bins <- bins %||% min(500, grDevices::nclass.FD(na.exclude(x)))
+  data <- data.frame(x = as.numeric(x), check.names = FALSE)
   # Initialise ggplot object and plot histogram
   binwidth <- (max(x, na.rm = TRUE) - min(x, na.rm = TRUE)) / bins
   p <- ggplot2::ggplot() +
@@ -2995,9 +2768,11 @@ gghistogram <- function(
       binwidth = binwidth,
       boundary = boundary
     ) +
-    ggplot2::xlab(deparse1(substitute(x)))
+    ggplot2::xlab(deparse1(substitute(x))) +
+    ggplot2::ylab("count")
   # Add normal density estimate
   if (add.normal || add.kde) {
+    x <- x[!is.na(x)]
     xmin <- min(x, na.rm = TRUE)
     xmax <- max(x, na.rm = TRUE)
     if (add.kde) {

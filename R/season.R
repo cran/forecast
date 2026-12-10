@@ -12,26 +12,24 @@
 #' @seealso [bizdays()]
 #' @keywords ts
 #' @examples
-#'
 #' par(mfrow = c(2, 1))
 #' plot(
 #'   ldeaths,
 #'   xlab = "Year",
-#'   ylab = "pounds",
+#'   ylab = "Deaths",
 #'   main = "Monthly deaths from lung disease (UK)"
 #' )
 #' ldeaths.adj <- ldeaths / monthdays(ldeaths) * 365.25 / 12
 #' plot(
 #'   ldeaths.adj,
 #'   xlab = "Year",
-#'   ylab = "pounds",
+#'   ylab = "Deaths",
 #'   main = "Adjusted monthly deaths from lung disease (UK)"
 #' )
-#'
 #' @export
 monthdays <- function(x) {
   if (!is.ts(x)) {
-    stop("Not a time series")
+    stop("`x` must be a time series.")
   }
   f <- frequency(x)
   if (f == 12) {
@@ -39,13 +37,11 @@ monthdays <- function(x) {
   } else if (f == 4) {
     days <- c(90, 91, 92, 92)
   } else {
-    stop("Not monthly or quarterly data")
+    stop("`x` must be a monthly or quarterly time series.")
   }
   nyears <- round(length(x) / f + 1) + 1
   years <- (1:nyears) + (start(x)[1] - 1)
-  leap.years <- ((years %% 4 == 0) & !(years %% 100 == 0 & years %% 400 != 0))[
-    1:nyears
-  ]
+  leap.years <- (years %% 4 == 0) & !(years %% 100 == 0 & years %% 400 != 0)
   dummy <- t(matrix(rep(days, nyears), nrow = f))
   if (f == 12) {
     dummy[leap.years, 2] <- 29
@@ -76,7 +72,6 @@ monthdays <- function(x) {
 #' uk.fcast$upper <- uk.fcast$upper + cbind(seasf, seasf)
 #' uk.fcast$x <- UKDriverDeaths
 #' plot(uk.fcast, main = "Forecasts from Holt's method with seasonal adjustment")
-#'
 #' @export
 sindexf <- function(object, h) {
   if (inherits(object, "stl")) {
@@ -88,13 +83,17 @@ sindexf <- function(object, h) {
     ss <- object$figure
     m <- frequency(object$seasonal)
     n <- length(object$trend)
-    ss <- rep(ss, n / m + 1)[1:n]
+    ss <- rep(ss, n / m + 1)[seq_len(n)]
     ss <- ss[n - (m:1) + 1]
     tsp.x <- tsp(object$seasonal)
   } else {
-    stop("Object of unknown class")
+    stop("`object` must be an `stl` or `decomposed.ts` object.")
   }
-  out <- ts(rep(ss, h / m + 1)[1:h], frequency = m, start = tsp.x[2] + 1 / m)
+  out <- ts(
+    rep(ss, h / m + 1)[seq_len(h)],
+    frequency = m,
+    start = tsp.x[2] + 1 / m
+  )
 
   out
 }
@@ -111,7 +110,7 @@ sindexf <- function(object, h) {
 #' The number of dummy variables is determined from the time series
 #' characteristics of `x`. When `h` is missing, the length of
 #' `x` also determines the number of rows for the matrix returned by
-#' `seasonaldummy`. the value of `h` determines the number of rows
+#' `seasonaldummy`. Otherwise, the value of `h` determines the number of rows
 #' for the matrix returned by `seasonaldummy`, typically used for
 #' forecasting. The values within `x` are not used.
 #'
@@ -121,7 +120,6 @@ sindexf <- function(object, h) {
 #' @seealso [fourier()]
 #' @keywords ts
 #' @examples
-#'
 #' plot(ldeaths)
 #'
 #' # Using seasonal dummy variables
@@ -138,16 +136,15 @@ sindexf <- function(object, h) {
 #' deaths.lm <- tslm(ldeaths ~ season)
 #' ldeaths.fcast <- forecast(deaths.lm, h = 36)
 #' plot(ldeaths.fcast)
-#'
 #' @export
 seasonaldummy <- function(x, h = NULL) {
   if (!is.ts(x)) {
-    stop("Not a time series")
+    stop("`x` must be a time series.")
   }
   fr.x <- frequency(x)
   if (is.null(h)) {
     if (fr.x == 1) {
-      stop("Non-seasonal time series")
+      stop("`x` must be a seasonal time series.")
     }
     dummy <- as.factor(cycle(x))
     dummy.mat <- matrix(0, ncol = frequency(x) - 1, nrow = length(x))
@@ -175,9 +172,9 @@ seasonaldummy <- function(x, h = NULL) {
 #' @rdname seasonaldummy
 #' @export
 seasonaldummyf <- function(x, h) {
-  warning("seasonaldummyf() is deprecated, please use seasonaldummy()")
+  .Deprecated("seasonaldummy")
   if (!is.ts(x)) {
-    stop("Not a time series")
+    stop("`x` must be a time series.")
   }
   f <- frequency(x)
   seasonaldummy(ts(rep(0, h), start = tsp(x)[2] + 1 / f, frequency = f))
@@ -209,7 +206,7 @@ seasonaldummyf <- function(x, h) {
 #' seasonal periods. Then the matrix returned will have `2*sum(K)`
 #' columns.
 #'
-#' @param x Seasonal time series: a `ts` or a `msts` object
+#' @param x Seasonal time series: a `ts` or an `msts` object
 #' @param K Maximum order(s) of Fourier terms
 #' @param h Number of periods ahead to forecast (optional)
 #' @return Numerical matrix.
@@ -217,11 +214,10 @@ seasonaldummyf <- function(x, h) {
 #' @seealso [seasonaldummy()]
 #' @keywords ts
 #' @examples
-#'
 #' library(ggplot2)
 #'
 #' # Using Fourier series for a "ts" object
-#' # K is chosen to minimize the AICc
+#' # In practice, K should be chosen to minimize the AICc
 #' deaths.model <- auto.arima(
 #'   USAccDeaths,
 #'   xreg = fourier(USAccDeaths, K = 5),
@@ -240,36 +236,31 @@ seasonaldummyf <- function(x, h) {
 #'   data.frame(fourier(taylor, K = c(3, 3), h = 270))
 #' )
 #' autoplot(taylor.fcast)
-#'
 #' @export
 fourier <- function(x, K, h = NULL) {
   if (is.null(h)) {
     ...fourier(x, K, seq_len(NROW(x)))
   } else {
-    ...fourier(x, K, NROW(x) + (1:h))
+    ...fourier(x, K, NROW(x) + seq_len(h))
   }
 }
 
 #' @rdname fourier
 #' @export
 fourierf <- function(x, K, h) {
-  warning("fourierf() is deprecated, please use fourier()")
-  ...fourier(x, K, length(x) + (1:h))
+  .Deprecated("fourier")
+  ...fourier(x, K, length(x) + seq_len(h))
 }
 
 # Function to do the work.
 ...fourier <- function(x, K, times) {
-  if (inherits(x, "msts")) {
-    period <- attr(x, "msts")
-  } else {
-    period <- frequency(x)
-  }
+  period <- if (inherits(x, "msts")) attr(x, "msts") else frequency(x)
 
   if (length(period) != length(K)) {
-    stop("Number of periods does not match number of orders")
+    stop("`K` must have one element per seasonal period.")
   }
   if (any(2 * K > period)) {
-    stop("K must be not be greater than period/2")
+    stop("`K` must not be greater than half the seasonal period.")
   }
 
   # Compute periods of all Fourier terms
@@ -277,11 +268,11 @@ fourierf <- function(x, K, h) {
   labels <- character(0)
   for (j in seq_along(period)) {
     if (K[j] > 0) {
-      p <- c(p, (1:K[j]) / period[j])
+      p <- c(p, seq_len(K[j]) / period[j])
       labels <- c(
         labels,
         paste(
-          paste0(c("S", "C"), rep(1:K[j], rep(2, K[j]))),
+          paste0(c("S", "C"), rep(seq_len(K[j]), each = 2)),
           round(period[j]),
           sep = "-"
         )
@@ -291,7 +282,7 @@ fourierf <- function(x, K, h) {
   # Remove equivalent seasonal periods due to multiple seasonality
   k <- duplicated(p)
   p <- p[!k]
-  labels <- labels[!rep(k, rep(2, length(k)))]
+  labels <- labels[!rep(k, each = 2)]
 
   # Remove columns where sinpi=0
   k <- abs(2 * p - round(2 * p)) > .Machine$double.eps
@@ -323,11 +314,11 @@ fourierf <- function(x, K, h) {
 #'
 #' \deqn{\hat{T}_{t} = \frac{1}{m} \sum_{j=-k}^k y_{t+j}}{T[t]=1/m(y[t-k]+y[t-k+1]+\ldots+y[t]+\ldots+y[t+k-1]+y[t+k])}
 #'
-#' where \eqn{k=\frac{m-1}{2}}{k=(m-1)/2}.
+#' where \eqn{m}{m} is the `order` and \eqn{k=\frac{m-1}{2}}{k=(m-1)/2}.
 #'
 #' When an even `order` is specified, the observations averaged will
 #' include one more observation from the future than the past (k is rounded
-#' up). If centre is `TRUE`, the value from two moving averages (where k is
+#' up). If `centre` is `TRUE`, the values from two moving averages (where k is
 #' rounded up and down respectively) are averaged, centering the moving
 #' average.
 #'
@@ -340,15 +331,13 @@ fourierf <- function(x, K, h) {
 #' @seealso [stats::decompose()]
 #' @keywords ts
 #' @examples
-#'
 #' plot(wineind)
 #' sm <- ma(wineind, order = 12)
 #' lines(sm, col = "red")
-#'
 #' @export
 ma <- function(x, order, centre = TRUE) {
-  if (abs(order - round(order)) > 1e-8) {
-    stop("order must be an integer")
+  if (!is_count(order)) {
+    stop("`order` must be a positive integer.")
   }
 
   if (order %% 2 == 0 && centre) {

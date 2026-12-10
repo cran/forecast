@@ -6,7 +6,6 @@
 \alias{summary.ets}
 \alias{as.character.ets}
 \alias{coef.ets}
-\alias{tsdiag.ets}
 \title{Exponential smoothing state space model}
 \usage{
 ets(
@@ -19,7 +18,7 @@ ets(
   phi = NULL,
   additive.only = FALSE,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   lower = c(rep(1e-04, 3), 0.8),
   upper = c(rep(0.9999, 3), 0.98),
   opt.crit = c("lik", "amse", "mse", "sigma", "mae"),
@@ -38,11 +37,12 @@ ets(
 \item{model}{Usually a three-character string identifying method using the
 framework terminology of Hyndman et al. (2002) and Hyndman et al. (2008).
 The first letter denotes the error type ("A", "M" or "Z"); the second letter
-denotes the trend type ("N","A","M" or "Z"); and the third letter denotes
-the season type ("N","A","M" or "Z"). In all cases, "N"=none, "A"=additive,
-"M"=multiplicative and "Z"=automatically selected. So, for example, "ANN" is
-simple exponential smoothing with additive errors, "MAM" is multiplicative
-Holt-Winters' method with multiplicative errors, and so on.
+denotes the trend type ("N", "A", "M" or "Z"); and the third letter denotes
+the season type ("N", "A", "M" or "Z"). In all cases, "N" = none,
+"A" = additive, "M" = multiplicative and "Z" = automatically selected. So,
+for example, "ANN" is simple exponential smoothing with additive errors,
+"MAM" is multiplicative Holt-Winters' method with multiplicative errors, and
+so on.
 
 It is also possible for the model to be of class \code{ets}, and equal to
 the output from a previous call to \code{ets}. In this case, the same model
@@ -129,7 +129,6 @@ Hyndman, et al, 2002, below.)
 \examples{
 fit <- ets(USAccDeaths)
 plot(forecast(fit))
-
 }
 \references{
 Hyndman, R.J., Koehler, A.B., Snyder, R.D., and Grose, S. (2002)
@@ -138,8 +137,8 @@ smoothing methods", \emph{International J. Forecasting}, \bold{18}(3),
 439--454.
 
 Hyndman, R.J., Akram, Md., and Archibald, B. (2008) "The admissible
-parameter space for exponential smoothing models". \emph{Annals of
-Statistical Mathematics}, \bold{60}(2), 407--426.
+parameter space for exponential smoothing models". \emph{Annals of the
+Institute of Statistical Mathematics}, \bold{60}(2), 407--426.
 
 Hyndman, R.J., Koehler, A.B., Ord, J.K., and Snyder, R.D. (2008)
 \emph{Forecasting with exponential smoothing: the state space approach},

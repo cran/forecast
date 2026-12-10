@@ -56,6 +56,34 @@ test_that("refit ets model to new data", {
   )
 })
 
+test_that("ets() refit with initial values keeps sigma2", {
+  fit <- ets(USAccDeaths)
+  refit <- ets(USAccDeaths, model = fit, use.initial.values = TRUE)
+  expect_equal(refit$sigma2, fit$sigma2)
+})
+
+test_that("ets() refit keeps the bias adjustment of the model", {
+  fit <- ets(AirPassengers, lambda = 0, biasadj = TRUE)
+  refit <- ets(AirPassengers, model = fit, use.initial.values = TRUE)
+  expect_equal(fitted(refit), fitted(fit))
+  expect_equal(refit$lambda, fit$lambda)
+  refit <- ets(
+    AirPassengers,
+    model = fit,
+    biasadj = FALSE,
+    use.initial.values = TRUE
+  )
+  expect_identical(attr(refit$lambda, "biasadj"), FALSE)
+})
+
+test_that("ets() uses the biasadj stored on a supplied lambda", {
+  lambda <- structure(0, biasadj = TRUE)
+  fit <- ets(AirPassengers, model = "ANA", lambda = lambda)
+  expect_identical(attr(fit$lambda, "biasadj"), TRUE)
+  fit <- ets(AirPassengers, model = "ANA", lambda = lambda, biasadj = FALSE)
+  expect_identical(attr(fit$lambda, "biasadj"), FALSE)
+})
+
 test_that("class methods for ets work", {
   fit <- ets(wineind, model = "MAM", alpha = 0.1611)
   expect_output(print(summary(fit)), "Smoothing parameters")
@@ -74,6 +102,45 @@ test_that("test ets() for errors", {
   expect_error(ets(taylor, model = "ZZA"))
 })
 
+test_that("ets() ignores seasonality for frequency greater than 24", {
+  y <- ts(sin(1:100) + 10, frequency = 48)
+  expect_snapshot(fit <- ets(y))
+  expect_snapshot(ets(y, model = "ZZA"), error = TRUE)
+})
+
+test_that("ets() refit with initial values requires a matching seasonal period", {
+  fit <- ets(USAccDeaths, model = "AAA")
+  y <- sin(1:60) + 10
+  expect_snapshot(
+    ets(ts(y, frequency = 24), model = fit, use.initial.values = TRUE),
+    error = TRUE
+  )
+  expect_snapshot(
+    ets(ts(y, frequency = 4), model = fit, use.initial.values = TRUE),
+    error = TRUE
+  )
+  expect_snapshot(
+    ets(y, model = fit, use.initial.values = TRUE),
+    error = TRUE
+  )
+})
+
+test_that("ets() fits simple models to very short series", {
+  fit <- ets(ts(c(3, 5, 4, 6, 7)))
+  expect_s3_class(fit, "ets")
+  expect_length(forecast(fit, h = 3)$mean, 3)
+
+  expect_identical(
+    ets(ts(c(3, 5, 4, 6, 7)), model = "AAN")$method,
+    "ETS(A,A,N)"
+  )
+
+  y <- ts(c(10, 12, 9, 14, 11, 13, 10, 15), frequency = 4)
+  expect_identical(ets(y, model = "AAA")$method, "ETS(A,A,A)")
+
+  expect_snapshot(fit <- ets(ts(c(3, 5, 4, 6, 7)), damped = TRUE))
+})
+
 test_that("forecast.ets()", {
   fit <- ets(airmiles, lambda = 0.15, biasadj = TRUE)
   fcast1 <- forecast(fit, PI = FALSE)
@@ -84,4 +151,40 @@ test_that("forecast.ets()", {
   fcast <- forecast(fit, simulate = TRUE)
   expect_true(!is.null(fcast$upper) && !is.null(fcast$lower))
   expect_true(all(fcast$upper > fcast$lower))
+})
+
+test_that("forecast.ets() uses phi for damped multiplicative seasonal models", {
+  fit <- ets(AirPassengers, "MAM", damped = TRUE, phi = 0.8)
+  # Within one seasonal period the analytic mean equals the recursive point
+  # forecast used by the simulation path
+  recursive <- forecast(fit, h = 12, simulate = TRUE, npaths = 5)$mean
+  expect_equal(forecast(fit, h = 12)$mean, recursive)
+})
+
+test_that("class3() uses phi in the forecast variance", {
+  out <- class3(
+    h = 4,
+    last.state = c(100, 2, 1.1, 0.9),
+    trendtype = "A",
+    damped = TRUE,
+    m = 2,
+    sigma2 = 0.01,
+    par = c(alpha = 0.5, beta = 0.1, gamma = 0.1, phi = 0.8)
+  )
+  expect_equal(out$mu, c(91.44, 113.168, 93.57248736, 115.268400192))
+  expect_equal(
+    out$var,
+    c(83.612736, 170.507496977664, 163.890150274293, 310.920875239663)
+  )
+})
+
+test_that("ets() checks the class of model", {
+  expect_snapshot(error = TRUE, {
+    ets(lh, model = Arima(lh))
+    ets(lh, model = ses(lh))
+    ets(lh, model = c("ANN", "AAN"))
+    ets(lh, model = NA_character_)
+    ets(lh, model = "ANNX")
+    ets(cbind(lh, lh), model = Arima(lh))
+  })
 })

@@ -23,7 +23,7 @@
 #' @param ... Additional arguments to be passed on to the unit root test
 #' @return An integer indicating the number of differences required for stationarity.
 #' @author Rob J Hyndman, Slava Razbash & Mitchell O'Hara-Wild
-#' @seealso [auto.arima()] and [ndiffs()]
+#' @seealso [auto.arima()] and [nsdiffs()]
 #' @references
 #' Dickey DA and Fuller WA (1979), "Distribution of the Estimators for
 #' Autoregressive Time Series with a Unit Root", \emph{Journal of the American
@@ -37,7 +37,7 @@
 #' \emph{International Journal of Forecasting}, \bold{6}:327-336.
 #'
 #' Phillips, P.C.B. and Perron, P. (1988) "Testing for a unit root in time series regression",
-#' \emph{Biometrika}, \bold{72}(2), 335-346.
+#' \emph{Biometrika}, \bold{75}(2), 335-346.
 #'
 #' Said E and Dickey DA (1984), "Testing for Unit Roots in Autoregressive
 #' Moving Average Models of Unknown Order", \emph{Biometrika}
@@ -63,12 +63,12 @@ ndiffs <- function(
 
   if (alpha < 0.01) {
     warning(
-      "Specified alpha value is less than the minimum, setting alpha=0.01"
+      "Specified `alpha` value is less than the minimum, setting `alpha = 0.01`."
     )
     alpha <- 0.01
   } else if (alpha > 0.1) {
     warning(
-      "Specified alpha value is larger than the maximum, setting alpha=0.1"
+      "Specified `alpha` value is larger than the maximum, setting `alpha = 0.1`."
     )
     alpha <- 0.1
   }
@@ -107,7 +107,7 @@ ndiffs <- function(
               ...
             )) >
               alpha,
-            stop("This shouldn't happen")
+            stop("Unknown unit root test.")
           )
         )
         diff
@@ -116,9 +116,11 @@ ndiffs <- function(
         warning(
           call. = FALSE,
           sprintf(
-            "The chosen unit root test encountered an error when testing for the %s difference.
-From %s(): %s
-%i differences will be used. Consider using a different unit root test.",
+            paste0(
+              "The chosen unit root test encountered an error when testing for the %s difference.\n",
+              "From %s(): %s\n",
+              "%d differences will be used. Consider using a different unit root test."
+            ),
             switch(
               as.character(d),
               `0` = "first",
@@ -176,8 +178,6 @@ From %s(): %s
 #' * If `test = "ocsb"`, the Osborn-Chui-Smith-Birchenhall
 #' (1988) test is used (with null hypothesis that a seasonal unit root exists).
 #'
-#' @md
-#'
 #' @inheritParams ndiffs
 #' @param x A univariate time series
 #' @param alpha Level of the test, possible values range from 0.01 to 0.1.
@@ -224,27 +224,26 @@ nsdiffs <- function(
 
   if (alpha < 0.01) {
     warning(
-      "Specified alpha value is less than the minimum, setting alpha=0.01"
+      "Specified `alpha` value is less than the minimum, setting `alpha = 0.01`."
     )
     alpha <- 0.01
   } else if (alpha > 0.1) {
     warning(
-      "Specified alpha value is larger than the maximum, setting alpha=0.1"
+      "Specified `alpha` value is larger than the maximum, setting `alpha = 0.1`."
     )
     alpha <- 0.1
   }
   if (test == "ocsb" && alpha != 0.05) {
     warning(
-      "Significance levels other than 5% are not currently supported by test='ocsb', defaulting to alpha = 0.05."
+      "Significance levels other than 5% are not currently supported by `test = \"ocsb\"`, defaulting to `alpha = 0.05`."
     )
     alpha <- 0.05
   }
   if (test %in% c("hegy", "ch") && !requireNamespace("uroot", quietly = TRUE)) {
-    stop(
-      "Using a ",
-      test,
-      ' test requires the uroot package. Please install it using `install.packages("uroot")`'
-    )
+    stop(sprintf(
+      'Using a %s test requires the uroot package. Install it with `install.packages("uroot")`.',
+      test
+    ))
   }
 
   if (is.constant(x)) {
@@ -252,18 +251,17 @@ nsdiffs <- function(
   }
 
   if (!missing(m)) {
-    warning(
-      "argument m is deprecated; please set the frequency in the ts object.",
-      call. = FALSE
+    .Deprecated(
+      msg = "The `m` argument is deprecated. Set the frequency of the time series instead."
     )
     x <- ts(x, frequency = m)
   }
 
   if (frequency(x) == 1) {
-    stop("Non seasonal data")
+    stop("`x` must be a seasonal time series.")
   } else if (frequency(x) < 1) {
     warning(
-      "I can't handle data with frequency less than 1. Seasonality will be ignored."
+      "Seasonality is not supported for data with frequency less than 1, ignoring it."
     )
     return(0)
   }
@@ -278,7 +276,7 @@ nsdiffs <- function(
         suppressWarnings(
           diff <- switch(
             test,
-            seas = seas.heuristic(x, ...) > 0.64, # Threshold chosen based on seasonal M3 auto.arima accuracy.
+            seas = seas.heuristic(x) > 0.64, # Threshold chosen based on seasonal M3 auto.arima accuracy.
             ocsb = with(
               ocsb.test(x, maxlag = 3, lag.method = "AIC", ...),
               statistics > critical
@@ -304,9 +302,11 @@ nsdiffs <- function(
         warning(
           call. = FALSE,
           sprintf(
-            "The chosen seasonal unit root test encountered an error when testing for the %s difference.
-From %s(): %s
-%i seasonal differences will be used. Consider using a different unit root test.",
+            paste0(
+              "The chosen seasonal unit root test encountered an error when testing for the %s difference.\n",
+              "From %s(): %s\n",
+              "%d seasonal differences will be used. Consider using a different unit root test."
+            ),
             switch(
               as.character(D),
               `0` = "first",
@@ -352,7 +352,7 @@ From %s(): %s
 # Adjusted from robjhyndman/tsfeatures
 seas.heuristic <- function(x) {
   if (!inherits(x, "msts") && !is.ts(x)) {
-    stop("The object provided must be a time-series object `msts` or `ts`)")
+    stop("`x` must be a `ts` or `msts` object.")
   }
   season <- NA
   stlfit <- mstl(x)
@@ -397,7 +397,7 @@ seas.heuristic <- function(x) {
 #' * pvalues the p-values for each test statistics.
 #' * method a character string describing the type of test.
 #' * data.name a character string giving the name of the data.
-#' * fitted.model	the fitted regression model.
+#' * fitted.model the fitted regression model.
 #'
 #' @references
 #' Osborn DR, Chui APL, Smith J, and Birchenhall CR (1988) "Seasonality and the
@@ -418,10 +418,10 @@ ocsb.test <- function(
 ) {
   lag.method <- match.arg(lag.method)
   sname <- deparse1(substitute(x))
-  period <- round(frequency(x)) # Avoid non-integer seasonal period
+  period <- seasonal_period(x)
 
   if (period == 1) {
-    stop("Data must be seasonal to use `ocsb.test`. Check your ts frequency.")
+    stop("`x` must be a seasonal time series.")
   }
 
   genLags <- function(y, maxlag) {
@@ -430,7 +430,7 @@ ocsb.test <- function(
     }
     out <- do.call(
       cbind,
-      lapply(seq_len(maxlag), function(k) stats::lag(y, -k))
+      lapply(seq_len(maxlag), \(k) stats::lag(y, -k))
     )
     if (NCOL(out) > 1) {
       colnames(out) <- paste0("lag_", seq_len(maxlag))
@@ -439,8 +439,6 @@ ocsb.test <- function(
   }
 
   fitOCSB <- function(x, lag, maxlag) {
-    period <- round(frequency(x)) # Avoid non-integer seasonal period
-
     # Compute (1-B)(1-B^m)y_t
     y <- diff(diff(x, period))
     ylag <- genLags(y, lag)
@@ -478,7 +476,7 @@ ocsb.test <- function(
 
   # Estimate maxlag
   if (maxlag > 0 && lag.method != "fixed") {
-    fits <- lapply(seq_len(maxlag), function(lag) fitOCSB(x, lag, maxlag))
+    fits <- lapply(0:maxlag, \(lag) fitOCSB(x, lag, maxlag))
     icvals <- switch(
       lag.method,
       AIC = vapply(fits, AIC, numeric(1)),
@@ -500,8 +498,6 @@ ocsb.test <- function(
   }
 
   regression <- fitOCSB(x, maxlag, maxlag)
-  # if(anyNA(regression$coefficients))
-  #  stop("Model did not reach a solution. Check the time series data.")
 
   stat <- summary(regression)$coefficients[c("xregZ4", "xregZ5"), "t value"]
 
@@ -552,5 +548,6 @@ print.OCSBtest <- function(x, ...) {
   cat("\n")
   cat("alternative hypothesis: stationary")
   cat("\n\n")
-  cat(paste0("Lag order ", x$lag.order, " was selected using ", x$lag.method))
+  cat("Lag order ", x$lag.order, " was selected using ", x$lag.method, sep = "")
+  invisible(x)
 }

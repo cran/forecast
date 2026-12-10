@@ -16,7 +16,6 @@
 #' \bold{106}(496), 1513-1527.
 #' @keywords ts
 #' @examples
-#'
 #' \dontrun{
 #' fit <- bats(USAccDeaths)
 #' plot(forecast(fit))
@@ -24,7 +23,6 @@
 #' taylor.fit <- bats(taylor)
 #' plot(forecast(taylor.fit))
 #' }
-#'
 #' @export
 forecast.bats <- function(
   object,
@@ -42,13 +40,7 @@ forecast.bats <- function(
   } else {
     ts.frequency <- 1
   }
-  if(is.null(biasadj)) {
-    if(!is.null(object$lambda)) {
-      biasadj <- attr(object$lambda, "biasadj")
-    } else {
-      biasadj <- FALSE
-    }
-  }
+  biasadj <- biasadj %||% attr(object$lambda, "biasadj") %||% FALSE
 
   if (missing(h)) {
     if (is.null(object$seasonal.periods)) {
@@ -57,22 +49,20 @@ forecast.bats <- function(
       h <- 2 * max(object$seasonal.periods)
     }
   } else if (h <= 0) {
-    stop("Forecast horizon out of bounds")
+    stop("`h` must be positive.")
   }
 
-  level <- getConfLevel(level, fan)
+  level <- get_conf_level(level, fan)
 
   # Set up the matrices
   x <- matrix(0, nrow = nrow(object$x), ncol = h)
   y.forecast <- numeric(h)
-  # w <- makeWMatrix(small.phi=object$damping.parameter, seasonal.periods=object$seasonal.periods, ar.coefs=object$ar.coefficients, ma.coefs=object$ma.coefficients)
   w <- makeBATSWMatrix(
     smallPhi = object$damping.parameter,
     sPeriods = object$seasonal.periods,
     arCoefs = object$ar.coefficients,
     maCoefs = object$ma.coefficients
   )
-  # g <- makeGMatrix(alpha=object$alpha, beta=object$beta, gamma.vector=object$gamma.values, seasonal.periods=object$seasonal.periods, p=length(object$ar.coefficients), q=length(object$ma.coefficients))
   g <- makeBATSGMatrix(
     object$alpha,
     object$beta,
@@ -98,34 +88,26 @@ forecast.bats <- function(
 
   if (h > 1) {
     for (t in 2:h) {
-      x[, t] <- F %*% x[, (t - 1)]
-      y.forecast[t] <- w$w.transpose %*% x[, (t - 1)]
+      x[, t] <- F %*% x[, t - 1]
+      y.forecast[t] <- w$w.transpose %*% x[, t - 1]
     }
   }
   ## Make prediction intervals here
-  lower.bounds <- upper.bounds <- matrix(NA, ncol = length(level), nrow = h)
   variance.multiplier <- numeric(h)
   variance.multiplier[1] <- 1
   if (h > 1) {
+    f.running.g <- g$g
     for (j in seq_len(h - 1)) {
-      if (j == 1) {
-        f.running <- diag(ncol(F))
-      } else {
-        f.running <- f.running %*% F
-      }
-      c.j <- w$w.transpose %*% f.running %*% g$g
-      variance.multiplier[(j + 1)] <- variance.multiplier[j] + c.j^2
+      c.j <- w$w.transpose %*% f.running.g
+      f.running.g <- F %*% f.running.g
+      variance.multiplier[j + 1] <- variance.multiplier[j] + c.j^2
     }
   }
 
   variance <- object$variance * variance.multiplier
-  # print(variance)
-  st.dev <- sqrt(variance)
-  for (i in seq_along(level)) {
-    marg.error <- st.dev * abs(qnorm((100 - level[i]) / 200))
-    lower.bounds[, i] <- y.forecast - marg.error
-    upper.bounds[, i] <- y.forecast + marg.error
-  }
+  hilo <- normal_intervals(y.forecast, sqrt(variance), level)
+  lower.bounds <- hilo$lower
+  upper.bounds <- hilo$upper
   # Inv Box Cox transform if required
   if (!is.null(object$lambda)) {
     y.forecast <- InvBoxCox(
@@ -140,66 +122,39 @@ forecast.bats <- function(
     }
     upper.bounds <- InvBoxCox(upper.bounds, object$lambda)
   }
-  colnames(upper.bounds) <- colnames(lower.bounds) <- paste0(level, "%")
 
   forecast.object <- list(
     model = object,
     mean = future_msts(object$y, y.forecast),
     level = level,
     x = object$y,
-    series = object$series,
+    series = object$series %||% deparse1(object$call$y),
     upper = future_msts(object$y, upper.bounds),
     lower = future_msts(object$y, lower.bounds),
     fitted = copy_msts(object$y, object$fitted.values),
     method = as.character(object),
     residuals = copy_msts(object$y, object$errors)
   )
-  if (is.null(object$series)) {
-    forecast.object$series <- deparse(object$call$y)
-  }
   class(forecast.object) <- "forecast"
   forecast.object
 }
 
 #' @export
 as.character.bats <- function(x, ...) {
-  name <- "BATS("
-  if (!is.null(x$lambda)) {
-    name <- paste0(name, round(x$lambda, digits = 3))
-  } else {
-    name <- paste0(name, "1")
-  }
-  name <- paste0(name, ", {")
-  if (!is.null(x$ar.coefficients)) {
-    name <- paste0(name, length(x$ar.coefficients))
-  } else {
-    name <- paste0(name, "0")
-  }
-  name <- paste0(name, ",")
-  if (!is.null(x$ma.coefficients)) {
-    name <- paste0(name, length(x$ma.coefficients))
-  } else {
-    name <- paste0(name, "0")
-  }
-  name <- paste0(name, "}, ")
-  if (!is.null(x$damping.parameter)) {
-    name <- paste0(name, round(x$damping.parameter, digits = 3))
-  } else {
-    name <- paste0(name, "-")
-  }
-  name <- paste0(name, ", ")
-  if (!is.null(x$seasonal.periods)) {
-    name <- paste0(name, "{")
-    for (i in x$seasonal.periods) {
-      name <- paste0(name, i)
-      if (i != x$seasonal.periods[length(x$seasonal.periods)]) {
-        name <- paste0(name, ",")
-      } else {
-        name <- paste0(name, "})")
-      }
+  sprintf(
+    "BATS(%s, {%d,%d}, %s, %s)",
+    round(x$lambda %||% 1, digits = 3),
+    length(x$ar.coefficients),
+    length(x$ma.coefficients),
+    if (is.null(x$damping.parameter)) {
+      "-"
+    } else {
+      round(x$damping.parameter, digits = 3)
+    },
+    if (is.null(x$seasonal.periods)) {
+      "-"
+    } else {
+      sprintf("{%s}", paste(x$seasonal.periods, collapse = ","))
     }
-  } else {
-    name <- paste0(name, "-)")
-  }
-  name
+  )
 }

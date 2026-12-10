@@ -6,7 +6,7 @@
 \usage{
 stlm(
   y,
-  s.window = 7 + 4 * seq(6),
+  s.window = 7 + 4 * seq_len(6),
   t.window = NULL,
   robust = FALSE,
   method = c("ets", "arima"),
@@ -14,7 +14,7 @@ stlm(
   model = NULL,
   etsmodel = "ZZN",
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   xreg = NULL,
   allow.multiplicative.trend = FALSE,
   x = y,
@@ -40,7 +40,7 @@ modelling the seasonally adjusted series. If \code{modelfunction} is not
 \code{NULL}, then \code{method} is ignored. Otherwise \code{method} is used
 to specify the time series model to be used.}
 
-\item{model}{Output from a previous call to \code{stlm}. If a \code{stlm}
+\item{model}{Output from a previous call to \code{stlm}. If an \code{stlm}
 model is passed, this same model is fitted to y without re-estimating any
 parameters.}
 
@@ -80,7 +80,7 @@ year of the seasonal component. \code{stlm} takes a time series \code{y}, applie
 models the seasonally adjusted data using the model passed as
 \code{modelfunction} or specified using \code{method}. It returns an object
 that includes the original STL decomposition and a time series model fitted
-to the seasonally adjusted data. This object can be passed to the
+to the seasonally adjusted data. This object can be passed to
 \code{forecast.stlm} for forecasting.
 }
 \details{
@@ -94,7 +94,6 @@ For example, \code{modelfunction = ar} uses the \code{\link[=ar]{ar()}} function
 for modelling the seasonally adjusted series.
 }
 \examples{
-
 tsmod <- stlm(USAccDeaths, modelfunction = ar)
 forecast(tsmod, h = 36) |> autoplot()
 

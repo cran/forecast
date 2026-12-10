@@ -13,7 +13,7 @@
 #' variables, the errors will be identical to the original series (possibly
 #' adjusted to have zero mean). `arima.errors` is a deprecated function
 #' which is identical to `residuals.Arima(object, type="regression")`.
-#' For `nnetar` objects, when `type = "innovations"` and `lambda` is used, a
+#' For `nnetar` objects, when `type = "innovation"` and `lambda` is used, a
 #' matrix of time-series consisting of the residuals from each of the fitted neural networks is returned.
 #'
 #' @param object An object containing a time series model of class `ar`,
@@ -77,7 +77,7 @@ residuals.Arima <- function(
     if (!is.null(object$lambda)) {
       x <- BoxCox(x, object$lambda)
     }
-    xreg <- getxreg(object)
+    xreg <- getxreg(object, env = parent.frame())
     # Remove intercept
     if ("intercept" %in% names(object$coef)) {
       xreg <- cbind(rep(1, length(x)), xreg)
@@ -162,7 +162,7 @@ residuals.ARFIMA <- function(object, type = c("innovation", "response"), ...) {
       if ("x" %in% names(object)) {
         x <- object$x
       } else {
-        x <- eval.parent(parse(text = as.character(object$call)[2]))
+        x <- eval.parent(str2lang(as.character(object$call)[2]))
       }
       if (!is.null(object$lambda)) {
         x <- BoxCox(x, object$lambda)

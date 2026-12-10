@@ -16,13 +16,13 @@
 \item{object}{Multivariate forecast object of class \code{mforecast}. Used
 for ggplot graphics (S3 method consistency).}
 
-\item{PI}{If \code{FALSE}, confidence intervals will not be plotted, giving
+\item{PI}{If \code{FALSE}, prediction intervals will not be plotted, giving
 only the forecast line.}
 
 \item{facets}{If \code{TRUE}, multiple time series will be faceted. If
 \code{FALSE}, each series will be assigned a colour.}
 
-\item{colour}{If \code{TRUE}, the time series will be assigned a colour aesthetic}
+\item{colour}{If \code{TRUE}, the time series will be assigned a colour aesthetic.}
 
 \item{...}{additional arguments to each individual \code{plot}.}
 
@@ -58,7 +58,6 @@ fit <- lm(carPower ~ carmpg)
 fcast <- forecast(fit, newdata = data.frame(carmpg = 30))
 plot(fcast, xlab = "Year")
 autoplot(fcast, xlab = rep("Year", 2))
-
 }
 \references{
 Hyndman and Athanasopoulos (2018) \emph{Forecasting: principles

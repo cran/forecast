@@ -3,6 +3,7 @@
 \name{getResponse}
 \alias{getResponse}
 \alias{getResponse.default}
+\alias{getResponse.StructTS}
 \alias{getResponse.lm}
 \alias{getResponse.Arima}
 \alias{getResponse.fracdiff}
@@ -11,11 +12,13 @@
 \alias{getResponse.bats}
 \alias{getResponse.mforecast}
 \alias{getResponse.baggedModel}
-\title{Get response variable from time series model.}
+\title{Get response variable from time series model}
 \usage{
 getResponse(object, ...)
 
 \method{getResponse}{default}(object, ...)
+
+\method{getResponse}{StructTS}(object, ...)
 
 \method{getResponse}{lm}(object, ...)
 

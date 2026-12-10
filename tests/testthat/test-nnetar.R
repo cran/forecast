@@ -242,7 +242,7 @@ test_that("Tests for nnetar", {
       repeats = 1,
       lambda = 0.1
     ),
-    "Constant xreg"
+    "Constant `xreg`"
   )
   expect_null(nnetfit$scalexreg)
   expect_warning(
@@ -255,7 +255,16 @@ test_that("Tests for nnetar", {
       repeats = 1,
       lambda = 0.1
     ),
-    "Constant xreg"
+    "Constant `xreg`"
   )
   expect_null(nnetfit$scalexreg)
+})
+
+test_that("nnetar() works with deprecated x argument", {
+  set.seed(123)
+  expect_identical(nnetar(x = lynx, size = 1, repeats = 1)$series, "lynx")
+})
+
+test_that("nnetar() checks the class of model", {
+  expect_snapshot(nnetar(lh, model = ets(lh)), error = TRUE)
 })

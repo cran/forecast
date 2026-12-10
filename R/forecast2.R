@@ -5,15 +5,16 @@
 #'
 #' The Box-Cox transformation (as given by Bickel & Doksum 1981) is given by
 #'
-#' \deqn{f_\lambda(x) =(sign(x)|x|^\lambda - 1)/\lambda}{f(x;lambda)=(sign(x)|x|^lambda - 1)/lambda}
+#' \deqn{f_\lambda(x) =(\mathrm{sign}(x)|x|^\lambda - 1)/\lambda}{f(x;lambda)=(sign(x)|x|^lambda - 1)/lambda}
 #'
 #' if \eqn{\lambda\ne0}{lambda is not equal to 0}. For \eqn{\lambda=0}{lambda=0},
 #'
-#' \deqn{f_0(x)=\log(x)}{f(x;0)=log(x)}.
+#' \deqn{f_0(x)=\log(x)}{f(x;0)=log(x)}
 #'
 #' @param x a numeric vector or time series of class `ts`.
 #' @param lambda transformation parameter. If `lambda = "auto"`, then
-#' the transformation parameter lambda is chosen using BoxCox.lambda (with a lower bound of -0.9)
+#' the transformation parameter lambda is chosen using BoxCox.lambda (with a
+#' lower bound of -0.9).
 #' @param biasadj Use adjusted back-transformed mean for Box-Cox
 #' transformations. If transformed data is used to produce forecasts and fitted
 #' values, a regular back transformation will result in median forecasts. If
@@ -26,15 +27,14 @@
 #' @author Rob J Hyndman & Mitchell O'Hara-Wild
 #' @seealso [BoxCox.lambda()]
 #' @references Box, G. E. P. and Cox, D. R. (1964) An analysis of
-#' transformations. \emph{JRSS B} \bold{26} 211--246.
+#' transformations. \emph{JRSS B} \bold{26}(2), 211--243.
+#'
 #' Bickel, P. J. and Doksum K. A. (1981) An Analysis of Transformations Revisited. \emph{JASA} \bold{76} 296-311.
 #' @keywords ts
 #' @examples
-#'
 #' lambda <- BoxCox.lambda(lynx)
 #' lynx.fit <- ar(BoxCox(lynx, lambda))
 #' plot(forecast(lynx.fit, h = 20, lambda = lambda))
-#'
 #' @export
 BoxCox <- function(x, lambda) {
   if (lambda == "auto") {
@@ -58,6 +58,9 @@ BoxCox <- function(x, lambda) {
 #' @rdname BoxCox
 #' @export
 InvBoxCox <- function(x, lambda, biasadj = FALSE, fvar = NULL) {
+  biasadj <- biasadj %||% attr(lambda, "biasadj")
+  # Drop attributes so they don't propagate to the result
+  lambda <- as.numeric(lambda)
   if (lambda < 0) {
     x[x > -1 / lambda] <- NA
   }
@@ -71,16 +74,13 @@ InvBoxCox <- function(x, lambda, biasadj = FALSE, fvar = NULL) {
     colnames(out) <- colnames(x)
   }
 
-  if (is.null(biasadj)) {
-    biasadj <- attr(lambda, "biasadj")
-  }
   if (!is.logical(biasadj)) {
-    warning("biasadj information not found, defaulting to FALSE.")
+    warning("`biasadj` information not found, defaulting to `FALSE`.")
     biasadj <- FALSE
   }
   if (biasadj) {
     if (is.null(fvar)) {
-      stop("fvar must be provided when biasadj=TRUE")
+      stop("`fvar` must be provided when `biasadj = TRUE`.")
     }
     if (is.list(fvar)) {
       # Create fvar from forecast interval
@@ -103,38 +103,12 @@ InvBoxCox <- function(x, lambda, biasadj = FALSE, fvar = NULL) {
     out <- out *
       (1 + 0.5 * as.numeric(fvar) * (1 - lambda) / (out)^(2 * lambda))
   }
+  # Ops.ts() names the result of arithmetic on two single-value series
+  if (is.ts(out) && length(out) == 1L) {
+    names(out) <- NULL
+  }
   out
 }
-
-# Deprecated
-InvBoxCoxf <- function(x = NULL, fvar = NULL, lambda = NULL) {
-  message("Deprecated, use InvBoxCox instead")
-  if (is.null(lambda)) {
-    stop("Must specify lambda using lambda=numeric(1)")
-  }
-  if (is.null(fvar)) {
-    level <- max(x$level)
-    if (NCOL(x$upper) > 1 && NCOL(x$lower)) {
-      i <- match(level, x$level)
-      x$upper <- x$upper[, i]
-      x$lower <- x$lower[, i]
-    }
-    if (level > 1) {
-      level <- level / 100
-    }
-    level <- mean(c(level, 1))
-    # Note: Use BoxCox transformed upper and lower values
-    fvar <- ((x$upper - x$lower) / stats::qnorm(level) / 2)^2
-  } else {
-    x <- list(mean = x)
-  }
-  if (is.matrix(fvar)) {
-    fvar <- diag(fvar)
-  }
-
-  x$mean * (1 + 0.5 * fvar * (1 - lambda) / (x$mean)^(2 * lambda))
-}
-
 
 #' Forecasting using Structural Time Series models
 #'
@@ -155,11 +129,10 @@ InvBoxCoxf <- function(x = NULL, fvar = NULL, lambda = NULL) {
 #' @examples
 #' fit <- StructTS(WWWusage, "level")
 #' plot(forecast(fit))
-#'
 #' @export
 forecast.StructTS <- function(
   object,
-  h = if (object$coef["epsilon"] > 1e-10) 2 * object$xtsp[3] else 10,
+  h = if (object$xtsp[3] > 1) 2 * object$xtsp[3] else 10,
   level = c(80, 95),
   fan = FALSE,
   lambda = NULL,
@@ -168,15 +141,10 @@ forecast.StructTS <- function(
 ) {
   x <- object$data
   pred <- predict(object, n.ahead = h)
-  level <- getConfLevel(level, fan)
-  nint <- length(level)
-  upper <- lower <- matrix(NA, ncol = nint, nrow = length(pred$pred))
-  for (i in seq_len(nint)) {
-    qq <- qnorm(0.5 * (1 + level[i] / 100))
-    lower[, i] <- pred$pred - qq * pred$se
-    upper[, i] <- pred$pred + qq * pred$se
-  }
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
+  level <- get_conf_level(level, fan)
+  hilo <- normal_intervals(pred$pred, pred$se, level)
+  lower <- hilo$lower
+  upper <- hilo$upper
   if ("seas" %in% names(object$coef)) {
     method <- "Basic structural model"
   } else if ("slope" %in% names(object$coef)) {
@@ -214,7 +182,7 @@ forecast.StructTS <- function(
       method = method,
       model = object,
       level = level,
-      mean = pred$pred,
+      mean = mean,
       lower = lower,
       upper = upper,
       x = x,
@@ -234,7 +202,7 @@ forecast.StructTS <- function(
 #' This function calls [stats::predict.HoltWinters()] and constructs
 #' an object of class `forecast` from the results.
 #'
-#' It is included for completeness, but the [ets()] is recommended
+#' It is included for completeness, but [ets()] is recommended
 #' for use instead of [stats::HoltWinters].
 #'
 #' @inheritParams forecast.ets
@@ -249,7 +217,6 @@ forecast.StructTS <- function(
 #' @examples
 #' fit <- HoltWinters(WWWusage, gamma = FALSE)
 #' plot(forecast(fit))
-#'
 #' @export
 forecast.HoltWinters <- function(
   object,
@@ -267,8 +234,7 @@ forecast.HoltWinters <- function(
     }
   }
 
-  level <- getConfLevel(level, fan)
-  nint <- length(level)
+  level <- get_conf_level(level, fan)
 
   pred <- predict(
     object,
@@ -277,14 +243,10 @@ forecast.HoltWinters <- function(
     level = level[1] / 100
   )
   pmean <- pred[, 1]
-  upper <- lower <- matrix(NA, ncol = nint, nrow = length(pred[, 1]))
-  se <- (pred[, 2] - pred[, 3]) / (2 * qnorm(0.5 * (1 + level[1] / 100)))
-  for (i in seq_len(nint)) {
-    qq <- qnorm(0.5 * (1 + level[i] / 100))
-    lower[, i] <- pmean - qq * se
-    upper[, i] <- pmean + qq * se
-  }
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
+  se <- (pred[, 2] - pred[, 3]) / (2 * qnorm(0.5 + level[1] / 200))
+  hilo <- normal_intervals(pmean, se, level)
+  lower <- hilo$lower
+  upper <- hilo$upper
 
   if (!is.null(lambda)) {
     fitted <- InvBoxCox(object$fitted[, 1], lambda)
@@ -304,7 +266,7 @@ forecast.HoltWinters <- function(
   # Pad fitted values with NAs
   nf <- length(fitted)
   n <- length(x)
-  fitted <- ts(c(rep(NA, n - nf), fitted))
+  fitted <- ts(c(rep(NA_real_, n - nf), fitted))
   fitted <- copy_msts(object$x, fitted)
 
   pmean <- future_msts(object$x, pmean)
@@ -320,7 +282,7 @@ forecast.HoltWinters <- function(
       lower = lower,
       upper = upper,
       x = x,
-      series = deparse(object$call$x),
+      series = deparse1(object$call$x),
       fitted = fitted,
       residuals = x - fitted
     ),

@@ -7,12 +7,11 @@ search.arima <- function(
   max.P = 2,
   max.Q = 2,
   max.order = 5,
-  stationary = FALSE,
   ic = c("aic", "aicc", "bic"),
   trace = FALSE,
   approximation = FALSE,
   xreg = NULL,
-  offset = offset,
+  offset = 0,
   allowdrift = TRUE,
   allowmean = TRUE,
   parallel = FALSE,
@@ -34,6 +33,7 @@ search.arima <- function(
     q = 0:max.q,
     p = 0:max.p
   )
+  bestfit <- NULL
   if (!parallel) {
     best.ic <- Inf
     for (i in seq_len(nrow(to.check))) {
@@ -44,7 +44,7 @@ search.arima <- function(
       K <- to.check[i, "K"]
       if (p + q + P + Q <= max.order) {
         fit <- myarima(
-          x,
+          x = x,
           order = c(p, d, q),
           seasonal = c(P, D, Q),
           constant = (K == 1),
@@ -71,7 +71,7 @@ search.arima <- function(
       K <- to.check[i, "K"]
       if (p + q + P + Q <= max.order) {
         fit <- myarima(
-          x,
+          x = x,
           order = c(p, d, q),
           seasonal = c(P, D, Q),
           constant = (K == 1),
@@ -88,15 +88,15 @@ search.arima <- function(
       }
     }
 
-    if (is.null(num.cores)) {
-      num.cores <- detectCores()
-    }
+    num.cores <- num.cores %||% detectCores()
 
-    all.models <- mclapply(
-      X = seq_len(nrow(to.check)),
-      FUN = par.all.arima,
-      max.order = max.order,
-      mc.cores = num.cores
+    clus <- makeCluster(num.cores)
+    on.exit(stopCluster(clus), add = TRUE)
+    all.models <- clusterApplyLB(
+      clus,
+      seq_len(nrow(to.check)),
+      par.all.arima,
+      max.order = max.order
     )
 
     # Removing null elements
@@ -113,18 +113,19 @@ search.arima <- function(
         constant <- unlist(all.models[[i]][1, 2])
       }
     }
-    class(bestfit) <- c("fc_model", "forecast_ARIMA", "ARIMA", "Arima")
+    if (!is.null(bestfit)) {
+      class(bestfit) <- c("fc_model", "forecast_ARIMA", "ARIMA", "Arima")
+    }
   }
 
-  if (exists("bestfit")) {
+  if (!is.null(bestfit)) {
     # Refit using ML if approximation used for IC
     if (approximation) {
       if (trace) {
         cat("\n\n Now re-fitting the best model(s) without approximations...\n")
       }
-      # constant <- length(bestfit$coef) - ncol(xreg) > sum(bestfit$arma[1:4])
       newbestfit <- myarima(
-        x,
+        x = x,
         order = bestfit$arma[c(1, 6, 2)],
         seasonal = bestfit$arma[c(3, 7, 4)],
         constant = constant,
@@ -136,9 +137,8 @@ search.arima <- function(
       )
       if (newbestfit$ic == Inf) {
         # Final model is lousy. Better try again without approximation
-        # warning("Unable to fit final model using maximum likelihood. AIC value approximated")
         bestfit <- search.arima(
-          x,
+          x = x,
           d = d,
           D = D,
           max.p = max.p,
@@ -146,7 +146,6 @@ search.arima <- function(
           max.P = max.P,
           max.Q = max.Q,
           max.order = max.order,
-          stationary = stationary,
           ic = ic,
           trace = trace,
           approximation = FALSE,
@@ -158,18 +157,12 @@ search.arima <- function(
           num.cores = num.cores,
           ...
         )
-        bestfit$ic <- switch(
-          ic,
-          bic = bestfit$bic,
-          aic = bestfit$aic,
-          aicc = bestfit$aicc
-        )
       } else {
         bestfit <- newbestfit
       }
     }
   } else {
-    stop("No ARIMA model able to be estimated")
+    stop("No ARIMA model could be estimated.")
   }
 
   bestfit$x <- x
@@ -184,96 +177,14 @@ search.arima <- function(
   bestfit
 }
 
-# Set up seasonal dummies using Fourier series
-SeasDummy <- function(x) {
-  n <- length(x)
-  m <- frequency(x)
-  if (m == 1) {
-    stop("Non-seasonal data")
-  }
-  tt <- seq_len(n)
-  fmat <- matrix(NA, nrow = n, ncol = 2 * m)
-  for (i in seq_len(m)) {
-    fmat[, 2 * i] <- sin(2 * pi * i * tt / m)
-    fmat[, 2 * (i - 1) + 1] <- cos(2 * pi * i * tt / m)
-  }
-  fmat[, 1:(m - 1)]
-}
-
-# CANOVA-HANSEN TEST
-# Largely based on uroot package code for CH.test()
-SD.test <- function(wts, s = frequency(wts)) {
-  if (anyNA(wts)) {
-    stop(
-      "Series contains missing values. Please choose order of seasonal differencing manually."
-    )
-  }
-  if (s == 1) {
-    stop("Not seasonal data")
-  }
-  N <- length(wts)
-  if (N <= s) {
-    stop("Insufficient data")
-  }
-  frec <- rep(1, as.integer((s + 1) / 2))
-  ltrunc <- round(s * (N / 100)^0.25)
-  R1 <- as.matrix(SeasDummy(wts))
-  lmch <- lm(wts ~ R1, na.action = na.exclude) # run the regression : y(i)=mu+f(i)'gamma(i)+e(i)
-  Fhat <- Fhataux <- matrix(nrow = N, ncol = s - 1)
-  for (i in seq_len(s - 1)) {
-    Fhataux[, i] <- R1[, i] * residuals(lmch)
-  }
-  for (i in seq_len(N)) {
-    for (n in seq_len(s - 1)) {
-      Fhat[i, n] <- sum(Fhataux[1:i, n])
-    }
-  }
-  wnw <- 1 - seq(1, ltrunc, 1) / (ltrunc + 1)
-  Ne <- nrow(Fhataux)
-  Omnw <- 0
-  for (k in seq_len(ltrunc)) {
-    Omnw <- Omnw + (t(Fhataux)[, (k + 1):Ne] %*% Fhataux[1:(Ne - k), ]) * wnw[k]
-  }
-  Omfhat <- (crossprod(Fhataux) + Omnw + t(Omnw)) / Ne
-  sq <- seq(1, s - 1, 2)
-  frecob <- rep(0, s - 1)
-  for (i in seq_along(frec)) {
-    if (frec[i] == 1 && i == as.integer(s / 2)) {
-      frecob[sq[i]] <- 1
-    }
-    if (frec[i] == 1 && i < as.integer(s / 2)) {
-      frecob[sq[i]] <- frecob[sq[i] + 1] <- 1
-    }
-  }
-  a <- sum(frecob == 1)
-  A <- matrix(0, nrow = s - 1, ncol = a)
-  j <- 1
-  for (i in seq_len(s - 1)) {
-    if (frecob[i] == 1) {
-      A[i, j] <- 1
-      j <- j + 1
-    }
-  }
-  tmp <- t(A) %*% Omfhat %*% A
-  problems <- (min(svd(tmp)$d) < .Machine$double.eps)
-  if (problems) {
-    stL <- 0
-  } else {
-    stL <- (1 / N^2) *
-      sum(diag(solve(tmp, tol = 1e-25) %*% t(A) %*% t(Fhat) %*% Fhat %*% A))
-  }
-  stL
-}
-
-
 #' Forecasting using ARIMA or ARFIMA models
 #'
 #' Returns forecasts and other information for univariate ARIMA models.
 #'
 #' For `Arima` or `ar` objects, the function calls [stats::predict.Arima()] or
-#' [stats::predict.ar] and constructs an object of class `forecast` from the
+#' [stats::predict.ar()] and constructs an object of class `forecast` from the
 #' results. For `fracdiff` objects, the calculations are all done within
-#' [fracdiff::fracdiff()] using the equations given by Peiris and Perera (1988).
+#' `forecast.fracdiff()` using the equations given by Peiris and Perera (1988).
 #'
 #' @inheritParams forecast.ets
 #' @param object An object of class `Arima`, `ar` or `fracdiff`. Usually
@@ -302,7 +213,6 @@ SD.test <- function(wts, s = frequency(wts)) {
 #' x <- fracdiff.sim(100, ma = -0.4, d = 0.3)$series
 #' fit <- arfima(x)
 #' plot(forecast(fit, h = 30))
-#'
 #' @export
 forecast.Arima <- function(
   object,
@@ -318,6 +228,7 @@ forecast.Arima <- function(
   biasadj = attr(lambda, "biasadj"),
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   # Check whether there are non-existent arguments
   all.args <- names(formals())
   user.args <- names(match.call())[-1L] # including arguments passed to 3 dots
@@ -326,17 +237,17 @@ forecast.Arima <- function(
     error.args <- user.args[!check]
     warning(sprintf(
       "The non-existent %s arguments will be ignored.",
-      error.args
+      toString(error.args)
     ))
   }
 
   use.drift <- "drift" %in% names(object$coef)
   x <- object$x <- getResponse(object)
-  usexreg <- (use.drift || "xreg" %in% names(object)) # | use.constant)
+  use.xreg <- (use.drift || "xreg" %in% names(object)) # | use.constant)
 
-  if (!is.null(xreg) && usexreg) {
+  if (!is.null(xreg) && use.xreg) {
     if (!is.numeric(xreg)) {
-      stop("xreg should be a numeric matrix or a numeric vector")
+      stop("`xreg` must be a numeric matrix or a numeric vector.")
     }
     xreg <- as.matrix(xreg)
     if (is.null(colnames(xreg))) {
@@ -349,26 +260,20 @@ forecast.Arima <- function(
 
     xreg <- as.matrix(xreg)
     h <- nrow(xreg)
-  } else {
-    if (!is.null(xreg)) {
-      warning(
-        "xreg not required by this model, ignoring the provided regressors"
-      )
-      xreg <- NULL
-    }
+  } else if (!is.null(xreg)) {
+    warning(
+      "`xreg` is ignored as the model was fitted without external regressors."
+    )
+    xreg <- NULL
   }
 
-  level <- getConfLevel(level, fan)
-  level <- sort(level)
+  level <- get_conf_level(level, fan)
 
   if (use.drift) {
     n <- length(x)
-    #missing <- is.na(x)
-    #firstnonmiss <- head(which(!missing),1)
-    #n <- length(x) - firstnonmiss + 1
     if (!is.null(xreg)) {
       xreg <- `colnames<-`(
-        cbind(drift = (1:h) + n, xreg),
+        cbind(drift = seq_len(h) + n, xreg),
         make.unique(c(
           "drift",
           if (is.null(colnames(xreg)) && !is.null(xreg)) {
@@ -379,7 +284,7 @@ forecast.Arima <- function(
         ))
       )
     } else {
-      xreg <- `colnames<-`(as.matrix((1:h) + n), "drift")
+      xreg <- `colnames<-`(as.matrix(seq_len(h) + n), "drift")
     }
   }
 
@@ -388,22 +293,27 @@ forecast.Arima <- function(
     if (object$constant) {
       pred <- list(pred = rep(x[1], h), se = rep(0, h))
     } else {
-      stop("Strange value of object$constant")
+      stop("`object$constant` has an unexpected value.")
     }
-  } else if (usexreg) {
+  } else if (use.xreg) {
     if (is.null(xreg)) {
-      stop("No regressors provided")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     }
     object$call$xreg <- getxreg(object)
     if (NCOL(xreg) != NCOL(object$call$xreg)) {
-      stop("Number of regressors does not match fitted model")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
     if (!identical(colnames(xreg), colnames(object$call$xreg))) {
       warning(
-        "xreg contains different column names from the xreg used in training. Please check that the regressors are in the same order."
+        "`xreg` has different column names from the regressors used in training. Check that the regressors are in the same order."
       )
     }
     pred <- predict(object, n.ahead = h, newxreg = xreg)
+    names(pred$pred) <- NULL
   } else {
     pred <- predict(object, n.ahead = h)
   }
@@ -421,7 +331,6 @@ forecast.Arima <- function(
   }
 
   # Compute prediction intervals
-  nint <- length(level)
   if (simulate || bootstrap) {
     # Compute prediction intervals using simulations
     hilo <- simulate_forecast(
@@ -431,35 +340,20 @@ forecast.Arima <- function(
       npaths = npaths,
       bootstrap = bootstrap,
       innov = innov,
-      lambda = lambda
+      lambda = lambda,
+      xreg = xreg
     )
-    lower <- hilo$lower
-    upper <- hilo$upper
   } else {
     # Compute prediction intervals via the normal distribution
-    lower <- matrix(NA, ncol = nint, nrow = length(pred$pred))
-    upper <- lower
-    for (i in seq_len(nint)) {
-      qq <- qnorm(0.5 * (1 + level[i] / 100))
-      lower[, i] <- pred$pred - qq * pred$se
-      upper[, i] <- pred$pred + qq * pred$se
-    }
-    if (!is.finite(max(upper))) {
+    hilo <- normal_intervals(pred$pred, pred$se, level)
+    if (!is.finite(max(hilo$upper))) {
       warning("Upper prediction intervals are not finite.")
     }
   }
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
-  lower <- ts(lower)
-  upper <- ts(upper)
-  tsp(lower) <- tsp(upper) <- tsp(pred$pred)
+  lower <- hilo$lower
+  upper <- hilo$upper
   method <- arima.string(object, padding = FALSE)
-  seriesname <- if (!is.null(object$series)) {
-    object$series
-  } else if (!is.null(object$call$x)) {
-    object$call$x
-  } else {
-    object$call$y
-  }
+  seriesname <- object$series %||% object$call$x %||% object$call$y
   fits <- fitted.Arima(object)
   if (!is.null(lambda) && is.null(object$constant)) {
     # Back-transform point forecasts and prediction intervals
@@ -507,8 +401,7 @@ forecast.ar <- function(
 ) {
   x <- getResponse(object)
   pred <- predict(object, newdata = x, n.ahead = h)
-  level <- getConfLevel(level, fan)
-  nint <- length(level)
+  level <- get_conf_level(level, fan)
   if (simulate || bootstrap) {
     hilo <- simulate_forecast(
       object,
@@ -518,18 +411,11 @@ forecast.ar <- function(
       bootstrap = bootstrap,
       innov = innov
     )
-    lower <- hilo$lower
-    upper <- hilo$upper
   } else {
-    lower <- matrix(NA, ncol = nint, nrow = length(pred$pred))
-    upper <- lower
-    for (i in seq_len(nint)) {
-      qq <- qnorm(0.5 * (1 + level[i] / 100))
-      lower[, i] <- pred$pred - qq * pred$se
-      upper[, i] <- pred$pred + qq * pred$se
-    }
+    hilo <- normal_intervals(pred$pred, pred$se, level)
   }
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
+  lower <- hilo$lower
+  upper <- hilo$upper
   method <- paste0("AR(", object$order, ")")
   res <- residuals.ar(object)
   fits <- fitted.ar(object)
@@ -556,7 +442,7 @@ forecast.ar <- function(
       lower = future_msts(x, lower),
       upper = future_msts(x, upper),
       x = x,
-      series = deparse(object$call$x),
+      series = deparse1(object$call$x),
       fitted = copy_msts(x, fits),
       residuals = copy_msts(x, res)
     ),
@@ -566,29 +452,23 @@ forecast.ar <- function(
 
 # Find xreg matrix in an Arima object
 
-getxreg <- function(z) {
-  # Look in the obvious place first
+getxreg <- function(z, env = parent.frame()) {
   if ("xreg" %in% names(z)) {
     return(z$xreg)
-  } else if ("xreg" %in% names(z$coef)) {
-    # Next most obvious place
-    return(eval.parent(z$coef$xreg))
-  } else if ("xreg" %in% names(z$call)) {
-    # Now check under call
-    return(eval.parent(z$call$xreg))
-  } else {
-    # Otherwise check if it exists
-    armapar <- sum(z$arma[1:4]) + "intercept" %in% names(z$coef)
-    npar <- length(z$coef)
-    if (npar > armapar) {
-      stop(
-        "It looks like you have an xreg component but I don't know what it is.\n  Please use Arima() or auto.arima() rather than arima()."
-      )
-    } else {
-      # No xreg used
-      return(NULL)
-    }
   }
+  nxreg <- length(z$coef) - sum(z$arma[1:4]) - "intercept" %in% names(z$coef)
+  if (nxreg == 0) {
+    return(NULL)
+  }
+  # stats::arima() doesn't store the regressors, so re-evaluate them
+  xreg <- tryCatch(eval(z$call$xreg, env), error = function(e) NULL)
+  if (NROW(xreg) != length(z$residuals) || NCOL(xreg) != nxreg) {
+    stop(
+      "Can't find regressors matching the data this model was fitted to. Use `Arima()` or `auto.arima()` rather than `arima()`.",
+      call. = FALSE
+    )
+  }
+  as.matrix(xreg)
 }
 
 #' Errors from a regression model with ARIMA errors
@@ -596,7 +476,7 @@ getxreg <- function(z) {
 #' Returns time series of the regression residuals from a fitted ARIMA model.
 #'
 #' This is a deprecated function
-#' which is identical to [`residuals.Arima(object, type="regression")`][residuals.Arima]
+#' which is identical to [`residuals.Arima(object, type="regression")`][residuals.Arima].
 #' Regression residuals are equal to the original data
 #' minus the effect of any regression variables. If there are no regression
 #' variables, the errors will be identical to the original series (possibly
@@ -610,13 +490,13 @@ getxreg <- function(z) {
 #'
 #' @export
 arima.errors <- function(object) {
-  message("Deprecated, use residuals.Arima(object, type='regression') instead")
+  .Deprecated("residuals.Arima(object, type='regression')")
   residuals.Arima(object, type = "regression")
 }
 
 # Return one-step fits
 
-#' h-step in-sample forecasts for time series models.
+#' h-step in-sample forecasts for time series models
 #'
 #' Returns h-step forecasts for the data used in fitting the model.
 #'
@@ -628,7 +508,7 @@ arima.errors <- function(object) {
 #' @author Rob J Hyndman & Mitchell O'Hara-Wild
 #' @seealso [forecast.Arima()], [forecast.bats()], [forecast.tbats()],
 #' [forecast.ets()], [forecast.nnetar()], [residuals.Arima()],
-#' [residuals.bats()] [residuals.tbats()], [residuals.ets()],
+#' [residuals.bats()], [residuals.tbats()], [residuals.ets()],
 #' [residuals.nnetar()].
 #' @keywords ts
 #' @aliases fitted.forecast_ARIMA
@@ -639,7 +519,6 @@ arima.errors <- function(object) {
 #' lines(fitted(fit, h = 2), col = "green")
 #' lines(fitted(fit, h = 3), col = "blue")
 #' legend("topleft", legend = paste("h =", 1:3), col = 2:4, lty = 1)
-#'
 #' @export
 fitted.Arima <- function(object, h = 1, ...) {
   if (h == 1) {
@@ -647,7 +526,6 @@ fitted.Arima <- function(object, h = 1, ...) {
     if (!is.null(object$fitted)) {
       return(object$fitted)
     } else if (is.null(x)) {
-      # warning("Fitted values are unavailable due to missing historical data")
       return(NULL)
     } else if (is.null(object$lambda)) {
       return(x - object$residuals)
@@ -684,12 +562,12 @@ fitted.forecast_ARIMA <- fitted.Arima
 #' \deqn{y_t = c + \beta' x_t + z_t}
 #'
 #' where \eqn{x_t} is a vector of regressors at time \eqn{t} and \eqn{z_t} is an
-#' ARMA(p,d,q) error process. If there are no regressors, and \eqn{d=0}, then c
+#' ARIMA(p,d,q) error process. If there are no regressors, and \eqn{d=0}, then c
 #' is an estimate of the mean of \eqn{y_t}. For more information, see Hyndman &
 #' Athanasopoulos (2018). For details of the estimation algorithm, see the
 #' [stats::arima()] function in the stats package.
 #'
-#' @aliases print.ARIMA summary.Arima as.character.Arima
+#' @aliases print.forecast_ARIMA summary.Arima as.character.Arima
 #'
 #' @inheritParams stats::arima
 #' @inheritParams ses
@@ -763,30 +641,34 @@ Arima <- function(
   include.mean = TRUE,
   include.drift = FALSE,
   include.constant = NULL,
-  lambda = model$lambda,
-  biasadj = attr(lambda, "biasadj"),
+  lambda = NULL,
+  biasadj = NULL,
   method = c("CSS-ML", "ML", "CSS"),
   model = NULL,
   x = y,
   ...
 ) {
-  series <- deparse1(substitute(y))
-  if (is.null(biasadj)) {
-    biasadj <- FALSE
+  series <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
+  if (!is.null(model) && !is.Arima(model)) {
+    stop(
+      "`model` must be the output of a previous call to `Arima()`, `auto.arima()` or `arima()`."
+    )
   }
+  if (!is.null(model) && is.null(lambda)) {
+    lambda <- model$lambda
+  }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
 
-  origx <- y
+  origx <- x
   if (!is.null(lambda)) {
     x <- BoxCox(x, lambda)
     lambda <- attr(x, "lambda")
-    if (is.null(attr(lambda, "biasadj"))) {
-      attr(lambda, "biasadj") <- biasadj
-    }
+    attr(lambda, "biasadj") <- biasadj
   }
 
   if (!is.null(xreg)) {
     if (!is.numeric(xreg)) {
-      stop("xreg should be a numeric matrix or a numeric vector")
+      stop("`xreg` must be a numeric matrix or a numeric vector.")
     }
     xreg <- as.matrix(xreg)
     if (is.null(colnames(xreg))) {
@@ -802,12 +684,12 @@ Arima <- function(
     if (frequency(x) <= 1) {
       seasonal <- list(order = c(0, 0, 0), period = NA)
       if (length(x) <= order[2L]) {
-        stop("Not enough data to fit the model")
+        stop("Not enough data to fit the model.")
       }
     } else {
       seasonal <- list(order = seasonal, period = frequency(x))
       if (length(x) <= order[2L] + seasonal$order[2L] * seasonal$period) {
-        stop("Not enough data to fit the model")
+        stop("Not enough data to fit the model.")
       }
     }
   }
@@ -815,14 +697,14 @@ Arima <- function(
   if (!is.null(include.constant)) {
     if (isTRUE(include.constant)) {
       include.mean <- TRUE
-      if ((order[2] + seasonal$order[2]) == 1) {
+      if (order[2] + seasonal$order[2] == 1) {
         include.drift <- TRUE
       }
     } else {
       include.mean <- include.drift <- FALSE
     }
   }
-  if ((order[2] + seasonal$order[2]) > 1 && include.drift) {
+  if (order[2] + seasonal$order[2] > 1 && include.drift) {
     warning("No drift term fitted as the order of difference is 2 or more.")
     include.drift <- FALSE
   }
@@ -831,7 +713,6 @@ Arima <- function(
     tmp <- arima2(x, model, xreg = xreg, method = method)
     xreg <- tmp$xreg
     tmp$fitted <- NULL
-    tmp$lambda <- model$lambda
   } else {
     if (include.drift) {
       xreg <- `colnames<-`(
@@ -846,38 +727,22 @@ Arima <- function(
         ))
       )
     }
-    if (is.null(xreg)) {
-      suppressWarnings(
-        tmp <- stats::arima(
-          x = x,
-          order = order,
-          seasonal = seasonal,
-          include.mean = include.mean,
-          method = method,
-          ...
-        )
+    suppressWarnings(
+      tmp <- stats::arima(
+        x = x,
+        order = order,
+        seasonal = seasonal,
+        xreg = xreg,
+        include.mean = include.mean,
+        method = method,
+        ...
       )
-    } else {
-      suppressWarnings(
-        tmp <- stats::arima(
-          x = x,
-          order = order,
-          seasonal = seasonal,
-          xreg = xreg,
-          include.mean = include.mean,
-          method = method,
-          ...
-        )
-      )
-    }
+    )
   }
 
   # Calculate aicc & bic based on tmp$aic
   npar <- length(tmp$coef[tmp$mask]) + 1
-  missing <- is.na(tmp$residuals)
-  firstnonmiss <- head(which(!missing), 1)
-  lastnonmiss <- tail(which(!missing), 1)
-  n <- sum(!missing[firstnonmiss:lastnonmiss])
+  n <- sum(!is.na(tmp$residuals))
   nstar <- n - tmp$arma[6] - tmp$arma[7] * tmp$arma[5]
   tmp$aicc <- tmp$aic + 2 * npar * (nstar / (nstar - npar - 1) - 1)
   tmp$bic <- tmp$aic + npar * (log(nstar) - 2)
@@ -896,7 +761,6 @@ Arima <- function(
     class = c("fc_model", "forecast_ARIMA", "ARIMA", "Arima")
   )
   out$fitted <- fitted.Arima(out)
-  out$series <- series
   out
 }
 
@@ -922,55 +786,38 @@ arima2 <- function(x, model, xreg, method) {
 
   if (!is.null(model$xreg)) {
     if (is.null(xreg)) {
-      stop("No regressors provided")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     }
     if (ncol(xreg) != ncol(model$xreg)) {
-      stop("Number of regressors does not match fitted model")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
   }
 
   if (model$arma[5] > 1 && sum(abs(model$arma[c(3, 4, 7)])) > 0) {
     # Seasonal model
-    if (use.xreg) {
-      refit <- Arima(
-        x,
-        order = model$arma[c(1, 6, 2)],
-        seasonal = list(order = model$arma[c(3, 7, 4)], period = model$arma[5]),
-        include.mean = use.intercept,
-        xreg = xreg,
-        method = method,
-        fixed = model$coef
-      )
-    } else {
-      refit <- Arima(
-        x,
-        order = model$arma[c(1, 6, 2)],
-        seasonal = list(order = model$arma[c(3, 7, 4)], period = model$arma[5]),
-        include.mean = use.intercept,
-        method = method,
-        fixed = model$coef
-      )
-    }
+    refit <- Arima(
+      x,
+      order = model$arma[c(1, 6, 2)],
+      seasonal = list(order = model$arma[c(3, 7, 4)], period = model$arma[5]),
+      include.mean = use.intercept,
+      xreg = if (use.xreg) xreg,
+      method = method,
+      fixed = model$coef
+    )
   } else if (length(model$coef) > 0) {
     # Nonseasonal model with some parameters
-    if (use.xreg) {
-      refit <- Arima(
-        x,
-        order = model$arma[c(1, 6, 2)],
-        xreg = xreg,
-        include.mean = use.intercept,
-        method = method,
-        fixed = model$coef
-      )
-    } else {
-      refit <- Arima(
-        x,
-        order = model$arma[c(1, 6, 2)],
-        include.mean = use.intercept,
-        method = method,
-        fixed = model$coef
-      )
-    }
+    refit <- Arima(
+      x,
+      order = model$arma[c(1, 6, 2)],
+      xreg = if (use.xreg) xreg,
+      include.mean = use.intercept,
+      method = method,
+      fixed = model$coef
+    )
   } else {
     # No parameters
     refit <- Arima(
@@ -1005,17 +852,6 @@ print.forecast_ARIMA <- function(
     cat("Box Cox transformation: lambda=", x$lambda, "\n")
   }
 
-  # cat("\nCall:", deparse(x$call, width.cutoff=75), "\n", sep=" ")
-  #    if(!is.null(x$xreg))
-  #    {
-  #        cat("\nRegression variables fitted:\n")
-  #        xreg <- as.matrix(x$xreg)
-  #        for(i in 1:3)
-  #            cat("  ",xreg[i,],"\n")
-  #        cat("   . . .\n")
-  #        for(i in 1:3)
-  #            cat("  ",xreg[nrow(xreg)-3+i,],"\n")
-  #    }
   if (length(x$coef) > 0) {
     cat("\nCoefficients:\n")
     coef <- round(x$coef, digits = digits)
@@ -1040,17 +876,9 @@ print.forecast_ARIMA <- function(
   cat("\n")
   if (is.null(cm) || cm != "CSS") {
     if (!is.na(x$aic)) {
-      npar <- length(x$coef[x$mask]) + 1
-      missing <- is.na(x$residuals)
-      firstnonmiss <- head(which(!missing), 1)
-      lastnonmiss <- tail(which(!missing), 1)
-      n <- lastnonmiss - firstnonmiss + 1
-      nstar <- n - x$arma[6] - x$arma[7] * x$arma[5]
-      bic <- x$aic + npar * (log(nstar) - 2)
-      aicc <- x$aic + 2 * npar * (nstar / (nstar - npar - 1) - 1)
       cat("AIC=", format(round(x$aic, 2L)), sep = "")
-      cat("   AICc=", format(round(aicc, 2L)), sep = "")
-      cat("   BIC=", format(round(bic, 2L)), "\n", sep = "")
+      cat("   AICc=", format(round(x$aicc, 2L)), sep = "")
+      cat("   BIC=", format(round(x$bic, 2L)), "\n", sep = "")
     }
   }
   invisible(x)
@@ -1069,11 +897,11 @@ print.forecast_ARIMA <- function(
 #' contains the values \eqn{p}, \eqn{d}, \eqn{q}, \eqn{P}, \eqn{D}, \eqn{Q} and
 #' \eqn{m}, where \eqn{m} is the period of seasonality.
 #' @author Rob J Hyndman
-#' @seealso [stats::ar()], [auto.arima], [Arima()], [stats::arima()], [arfima()].
+#' @seealso [stats::ar()], [auto.arima()], [Arima()], [stats::arima()],
+#' [arfima()].
 #' @keywords ts
 #' @examples
 #' WWWusage |> auto.arima() |> arimaorder()
-#'
 #' @export
 arimaorder <- function(object) {
   if (is.Arima(object)) {
@@ -1086,11 +914,11 @@ arimaorder <- function(object) {
       return(order[1:3])
     }
   } else if (inherits(object, "ar")) {
-    return(c("p" = object$order, "d" = 0, "q" = 0))
+    return(c(p = object$order, d = 0, q = 0))
   } else if (inherits(object, "fracdiff")) {
-    return(c("p" = length(object$ar), "d" = object$d, "q" = length(object$ma)))
+    return(c(p = length(object$ar), d = object$d, q = length(object$ma)))
   } else {
-    stop("object not of class Arima, ar or fracdiff")
+    stop("`object` must be an `Arima`, `ar` or `fracdiff` object.")
   }
 }
 
@@ -1117,7 +945,11 @@ hfitted.Arima <- function(object, h, ...) {
   if (h == 1) {
     return(object$fitted)
   }
-  y <- object$fitted + residuals(object, "innovation")
+  # Work on the transformed scale, as the model was fitted there
+  y <- getResponse(object)
+  if (!is.null(object$lambda)) {
+    y <- BoxCox(y, object$lambda)
+  }
   yx <- residuals(object, "regression")
   # Get fitted model
   mod <- object$model
@@ -1125,14 +957,19 @@ hfitted.Arima <- function(object, h, ...) {
   mod <- stats::makeARIMA(mod$phi, mod$theta, mod$Delta)
   # Calculate regression component
   xm <- y - yx
-  fits <- rep_len(NA_real_, length(y))
+  fits <- fvar <- rep_len(NA_real_, length(y))
 
   start <- length(mod$Delta) + 1
   end <- length(yx) - h
   idx <- if (start > end) integer(0L) else start:end
   for (i in idx) {
     fc_mod <- attr(stats::KalmanRun(yx[seq_len(i)], mod, update = TRUE), "mod")
-    fits[i + h] <- stats::KalmanForecast(h, fc_mod)$pred[h] + xm[i + h]
+    fc <- stats::KalmanForecast(h, fc_mod)
+    fits[i + h] <- fc$pred[h] + xm[i + h]
+    fvar[i + h] <- fc$var[h] * object$sigma2
+  }
+  if (!is.null(object$lambda)) {
+    fits <- InvBoxCox(fits, object$lambda, NULL, fvar)
   }
   fits <- ts(fits)
   tsp(fits) <- tsp(object$x)

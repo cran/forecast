@@ -1,18 +1,5 @@
 # Bootstrap functions
 
-# Trend estimation like STL without seasonality.
-# Non-robust version
-tl <- function(x, ...) {
-  x <- as.ts(x)
-  n <- length(x)
-  tt <- 1:n
-  fit <- supsmu(tt, x)
-  out <- ts(cbind(trend = fit$y, remainder = x - fit$y))
-  tsp(out) <- tsp(x)
-
-  structure(list(time.series = out), class = "stl")
-}
-
 # Function to return some bootstrap samples of x
 # based on LPB
 lpb <- function(x, nsim = 100) {
@@ -20,14 +7,9 @@ lpb <- function(x, nsim = 100) {
   meanx <- mean(x)
   y <- x - meanx
   gamma <- wacf(y, lag.max = n)$acf[,, 1]
-  s <- length(gamma)
-  Gamma <- matrix(1, s, s)
-  d <- row(Gamma) - col(Gamma)
-  for (i in seq_len(s - 1)) {
-    Gamma[d == i | d == (-i)] <- gamma[i + 1]
-  }
+  Gamma <- toeplitz(gamma)
   L <- t(chol(Gamma))
-  W <- solve(L) %*% matrix(y, ncol = 1)
+  W <- solve(L, y)
   out <- ts(
     L %*%
       matrix(sample(W, n * nsim, replace = TRUE), nrow = n, ncol = nsim) +
@@ -43,25 +25,24 @@ lpb <- function(x, nsim = 100) {
 
 MBB <- function(x, window_size) {
   bx <- array(0, (floor(length(x) / window_size) + 2) * window_size)
+  block <- seq_len(window_size)
   for (i in seq_len(floor(length(x) / window_size) + 2)) {
-    c <- sample(1:(length(x) - window_size + 1), 1)
-    bx[((i - 1) * window_size + 1):(i * window_size)] <- x[
-      c:(c + window_size - 1)
-    ]
+    c <- sample.int(length(x) - window_size + 1, 1)
+    bx[(i - 1) * window_size + block] <- x[c - 1 + block]
   }
-  start_from <- sample(0:(window_size - 1), 1) + 1
+  start_from <- sample.int(window_size, 1)
   bx[start_from:(start_from + length(x) - 1)]
 }
 
 
-#' Box-Cox and Loess-based decomposition bootstrap.
+#' Box-Cox and Loess-based decomposition bootstrap
 #'
 #' Generates bootstrapped versions of a time series using the Box-Cox and
 #' Loess-based decomposition bootstrap.
 #'
-#' The procedure is described in Bergmeir et al. Box-Cox decomposition is
-#' applied, together with STL or Loess (for non-seasonal time series), and the
-#' remainder is bootstrapped using a moving block bootstrap.
+#' The procedure is described in Bergmeir et al. (2016). Box-Cox decomposition
+#' is applied, together with STL or Loess (for non-seasonal time series), and
+#' the remainder is bootstrapped using a moving block bootstrap.
 #'
 #' @param x Original time series.
 #' @param num Number of bootstrapped versions to generate.
@@ -76,9 +57,11 @@ MBB <- function(x, window_size) {
 #' @keywords ts
 #' @examples
 #' bootstrapped_series <- bld.mbb.bootstrap(WWWusage, 100)
-#'
 #' @export
 bld.mbb.bootstrap <- function(x, num, block_size = NULL) {
+  if (!is_count(num)) {
+    stop("`num` must be a positive integer.")
+  }
   if (length(x) <= 1L) {
     return(rep(list(x), num))
   }
@@ -124,15 +107,15 @@ bld.mbb.bootstrap <- function(x, num, block_size = NULL) {
       trend <- x.loess$fitted
       remainder <- x.loess$residuals
     }
-  }
 
-  # Bootstrap some series, using MBB
-  for (i in 2:num) {
-    xs[[i]] <- ts(InvBoxCox(
-      trend + seasonal + MBB(remainder, block_size),
-      lambda
-    ))
-    tsp(xs[[i]]) <- tsp(x)
+    # Bootstrap some series, using MBB
+    for (i in 2:num) {
+      xs[[i]] <- ts(InvBoxCox(
+        trend + seasonal + MBB(remainder, block_size),
+        lambda
+      ))
+      tsp(xs[[i]]) <- tsp(x)
+    }
   }
 
   xs

@@ -2,7 +2,7 @@
 % Please edit documentation in R/bootstrap.R
 \name{bld.mbb.bootstrap}
 \alias{bld.mbb.bootstrap}
-\title{Box-Cox and Loess-based decomposition bootstrap.}
+\title{Box-Cox and Loess-based decomposition bootstrap}
 \usage{
 bld.mbb.bootstrap(x, num, block_size = NULL)
 }
@@ -22,13 +22,12 @@ Generates bootstrapped versions of a time series using the Box-Cox and
 Loess-based decomposition bootstrap.
 }
 \details{
-The procedure is described in Bergmeir et al. Box-Cox decomposition is
-applied, together with STL or Loess (for non-seasonal time series), and the
-remainder is bootstrapped using a moving block bootstrap.
+The procedure is described in Bergmeir et al. (2016). Box-Cox decomposition
+is applied, together with STL or Loess (for non-seasonal time series), and
+the remainder is bootstrapped using a moving block bootstrap.
 }
 \examples{
 bootstrapped_series <- bld.mbb.bootstrap(WWWusage, 100)
-
 }
 \references{
 Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging

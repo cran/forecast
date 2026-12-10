@@ -37,7 +37,7 @@
 stlf(
   y,
   h = frequency(x) * 2,
-  s.window = 7 + 4 * seq(6),
+  s.window = 7 + 4 * seq_len(6),
   t.window = NULL,
   robust = FALSE,
   lambda = NULL,
@@ -126,7 +126,7 @@ year of the seasonal component.
 re-seasonalizes the results by adding back the last year of the estimated
 seasonal component.
 
-\code{stlf} combines \code{\link[=stlm]{stlm()}} and \code{forecast.stlm}. It takes a
+\code{stlf} combines \code{\link[=mstl]{mstl()}} and \code{forecast.mstl}. It takes a
 \code{ts} argument, applies an STL decomposition, models the seasonally
 adjusted data, reseasonalizes, and returns the forecasts. However, it allows
 more general forecasting methods to be specified via
@@ -146,19 +146,17 @@ The forecasting method for the seasonally adjusted data can be specified in
 \code{forecastfunction}. The \code{method} argument provides a shorthand way
 of specifying \code{forecastfunction} for a few special cases. More
 generally, \code{forecastfunction} can be any function with first argument a
-\code{ts} object, and other \code{h} and \code{level}, which returns an
+\code{ts} object, and other arguments \code{h} and \code{level}, which returns an
 object of class \code{\link[=forecast]{forecast()}}. For example,
 \code{forecastfunction = thetaf} uses the \code{\link[=thetaf]{thetaf()}} function for
 forecasting the seasonally adjusted series.
 }
 \examples{
-
 tsmod <- stlm(USAccDeaths, modelfunction = ar)
 plot(forecast(tsmod, h = 36))
 
 decomp <- stl(USAccDeaths, s.window = "periodic")
 plot(forecast(decomp))
-
 plot(stlf(AirPassengers, lambda = 0))
 }
 \seealso{

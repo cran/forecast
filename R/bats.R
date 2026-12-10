@@ -52,7 +52,6 @@
 #' \bold{106}(496), 1513-1527.
 #' @keywords ts
 #' @examples
-#'
 #' \dontrun{
 #' fit <- bats(USAccDeaths)
 #' plot(forecast(fit))
@@ -60,7 +59,6 @@
 #' taylor.fit <- bats(taylor)
 #' plot(forecast(taylor.fit))
 #' }
-#'
 #' @export
 bats <- function(
   y,
@@ -73,12 +71,20 @@ bats <- function(
   num.cores = 2,
   bc.lower = 0,
   bc.upper = 1,
-  biasadj = FALSE,
+  biasadj = NULL,
   model = NULL,
   ...
 ) {
   if (!is.numeric(y) || NCOL(y) > 1) {
-    stop("y should be a univariate time series")
+    stop("`y` must be a univariate time series.")
+  }
+  if (!is.null(model)) {
+    if (!is.bats(model) || inherits(model, "tbats")) {
+      stop("`model` must be the output of a previous call to `bats()`.")
+    }
+    if (is.null(model$parameters)) {
+      stop("`model` was fitted to a constant series and can't be refitted.")
+    }
   }
 
   seriesname <- deparse1(substitute(y))
@@ -100,11 +106,9 @@ bats <- function(
     if (length(seasonal.periods) == 0L) {
       seasonal.periods <- 1
     }
-  } else {
+  } else if (!is.ts(y)) {
     # Add ts attributes
-    if (!is.ts(y)) {
-      y <- msts(y, seasonal.periods)
-    }
+    y <- msts(y, seasonal.periods)
   }
   seasonal.periods <- unique(pmax(seasonal.periods, 1))
   if (all(seasonal.periods == 1)) {
@@ -115,7 +119,7 @@ bats <- function(
   y <- na.contiguous(y)
   if (ny != length(y)) {
     warning(
-      "Missing values encountered. Using longest contiguous portion of time series"
+      "Missing values encountered, using the longest contiguous portion of the time series."
     )
     if (!is.null(attr_y$tsp)) {
       attr_y$tsp[1:2] <- range(time(y))
@@ -124,9 +128,9 @@ bats <- function(
 
   # Refit model if available
   if (!is.null(model)) {
-    refitModel <- try(fitPreviousBATSModel(y, model = model), silent = TRUE)
-    return(refitModel)
+    return(fitPreviousBATSModel(y, model = model, biasadj = biasadj))
   }
+  biasadj <- biasadj %||% FALSE
 
   # Check for constancy
   if (is.constant(y)) {
@@ -147,34 +151,22 @@ bats <- function(
   }
 
   # Check for non-positive data
-  if (any((y <= 0))) {
+  if (any(y <= 0)) {
     use.box.cox <- FALSE
-  }
-
-  if (!is.null(use.box.cox) && !is.null(use.trend) && use.parallel) {
-    if (use.trend && (!is.null(use.damped.trend))) {
-      # In this case, there is only one alternative.
-      use.parallel <- FALSE
-    } else if (!use.trend) {
-      # As above, in this case, there is only one alternative.
-      use.parallel <- FALSE
-    }
   }
 
   if (!is.null(seasonal.periods)) {
     seasonal.mask <- (seasonal.periods == 1)
     seasonal.periods <- seasonal.periods[!seasonal.mask]
   }
-  # Check if there is anything to parallelise
+  # Non-seasonal fits with fixed options are too cheap to parallelise
   if (
     is.null(seasonal.periods) && !is.null(use.box.cox) && !is.null(use.trend)
   ) {
     use.parallel <- FALSE
   }
 
-  if (is.null(use.box.cox)) {
-    use.box.cox <- c(FALSE, TRUE)
-  }
+  use.box.cox <- use.box.cox %||% c(FALSE, TRUE)
   if (any(use.box.cox)) {
     init.box.cox <- BoxCox.lambda(y, lower = bc.lower, upper = bc.upper)
   } else {
@@ -185,35 +177,24 @@ bats <- function(
   } else if (!use.trend) {
     use.damped.trend <- FALSE
   }
-  if (is.null(use.damped.trend)) {
-    use.damped.trend <- c(FALSE, TRUE)
-  }
+  use.damped.trend <- use.damped.trend %||% c(FALSE, TRUE)
 
   y <- as.numeric(y)
 
-  if (use.parallel) {
-    # Set up the control array
-    control.array <- NULL
-    for (box.cox in use.box.cox) {
-      for (trend in use.trend) {
-        for (damping in use.damped.trend) {
-          if (!trend && damping) {
-            next
-          }
-          control.line <- c(box.cox, trend, damping)
-          if (!is.null(control.array)) {
-            control.array <- rbind(control.array, control.line)
-          } else {
-            control.array <- control.line
-          }
-        }
-      }
-    }
+  # Set up the control array, one row per model to fit
+  control.array <- expand.grid(
+    damping = use.damped.trend,
+    trend = use.trend,
+    box.cox = use.box.cox
+  )
+  control.array <- control.array[control.array$trend | !control.array$damping, ]
+
+  # With a single alternative there is nothing to parallelise
+  if (use.parallel && nrow(control.array) > 1) {
     ## Fit the models
-    if (is.null(num.cores)) {
-      num.cores <- detectCores()
-    }
+    num.cores <- num.cores %||% detectCores()
     clus <- makeCluster(num.cores)
+    on.exit(stopCluster(clus), add = TRUE)
     models.list <- clusterApplyLB(
       clus,
       seq_len(nrow(control.array)),
@@ -228,53 +209,44 @@ bats <- function(
       biasadj = biasadj,
       ...
     )
-    stopCluster(clus)
     ## Choose the best model
-    #### Get the AICs
-    aics <- numeric(nrow(control.array))
-    for (i in seq_len(nrow(control.array))) {
-      aics[i] <- models.list[[i]]$AIC
-    }
+    aics <- vapply(models.list, \(model) model$AIC, numeric(1))
     best.number <- which.min(aics)
     best.model <- models.list[[best.number]]
   } else {
     best.aic <- Inf
     best.model <- NULL
-    for (box.cox in use.box.cox) {
-      for (trend in use.trend) {
-        for (damping in use.damped.trend) {
-          current.model <- try(
-            filterSpecifics(
-              y,
-              box.cox = box.cox,
-              trend = trend,
-              damping = damping,
-              seasonal.periods = seasonal.periods,
-              use.arma.errors = use.arma.errors,
-              init.box.cox = init.box.cox,
-              bc.lower = bc.lower,
-              bc.upper = bc.upper,
-              biasadj = biasadj,
-              ...
-            ),
-            silent = TRUE
-          )
-          if (!inherits(current.model, "try-error")) {
-            if (current.model$AIC < best.aic) {
-              best.aic <- current.model$AIC
-              best.model <- current.model
-            }
-          }
+    for (i in seq_len(nrow(control.array))) {
+      current.model <- try(
+        filterSpecifics(
+          y,
+          box.cox = control.array[i, "box.cox"],
+          trend = control.array[i, "trend"],
+          damping = control.array[i, "damping"],
+          seasonal.periods = seasonal.periods,
+          use.arma.errors = use.arma.errors,
+          init.box.cox = init.box.cox,
+          bc.lower = bc.lower,
+          bc.upper = bc.upper,
+          biasadj = biasadj,
+          ...
+        ),
+        silent = TRUE
+      )
+      if (!inherits(current.model, "try-error")) {
+        if (current.model$AIC < best.aic) {
+          best.aic <- current.model$AIC
+          best.model <- current.model
         }
       }
     }
   }
   if (is.null(best.model)) {
-    stop("Unable to fit a model")
+    stop("No model could be fitted.")
   }
   best.model$call <- match.call()
   if (best.model$optim.return.code != 0) {
-    warning("optim() did not converge.")
+    warning("`optim()` did not converge.")
   }
 
   attributes(best.model$fitted.values) <- attributes(
@@ -300,10 +272,6 @@ filterSpecifics <- function(
   biasadj = FALSE,
   ...
 ) {
-  if (!trend && damping) {
-    return(list(AIC = Inf))
-  }
-
   first.model <- fitSpecificBATS(
     y,
     use.box.cox = box.cox,
@@ -350,7 +318,6 @@ filterSpecifics <- function(
       } else {
         ma.coefs <- NULL
       }
-      # printCASE(box.cox, trend, damping, seasonal.periods, ar.coefs, ma.coefs, p, q)
       second.model <- fitSpecificBATS(
         y,
         use.box.cox = box.cox,
@@ -391,13 +358,9 @@ parFilterSpecifics <- function(
   biasadj = FALSE,
   ...
 ) {
-  box.cox <- control.array[control.number, 1]
-  trend <- control.array[control.number, 2]
-  damping <- control.array[control.number, 3]
-
-  if (!trend && damping) {
-    return(list(AIC = Inf))
-  }
+  box.cox <- control.array[control.number, "box.cox"]
+  trend <- control.array[control.number, "trend"]
+  damping <- control.array[control.number, "damping"]
 
   first.model <- fitSpecificBATS(
     y,
@@ -445,7 +408,6 @@ parFilterSpecifics <- function(
       } else {
         ma.coefs <- NULL
       }
-      # printCASE(box.cox, trend, damping, seasonal.periods, ar.coefs, ma.coefs, p, q)
       second.model <- fitSpecificBATS(
         y,
         use.box.cox = box.cox,
@@ -524,6 +486,7 @@ print.bats <- function(x, ...) {
   cat("\nAIC: ")
   cat(x$AIC)
   cat("\n")
+  invisible(x)
 }
 
 
@@ -541,7 +504,7 @@ print.bats <- function(x, ...) {
 #' @param ... Other plotting parameters passed to [graphics::par()].
 #' @return None. Function produces a plot
 #' @author Rob J Hyndman
-#' @seealso [bats()]], [tbats()]
+#' @seealso [bats()], [tbats()]
 #' @keywords hplot
 #'
 #' @export

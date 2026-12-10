@@ -29,7 +29,6 @@ non-seasonal data, a linear time trend is fitted while for seasonal data, a
 linear time trend with seasonal dummy variables is used.
 }
 \examples{
-
 lambda <- BoxCox.lambda(AirPassengers, lower = 0)
 air.fit <- Arima(
   AirPassengers,
@@ -38,11 +37,10 @@ air.fit <- Arima(
   lambda = lambda
 )
 plot(forecast(air.fit))
-
 }
 \references{
 Box, G. E. P. and Cox, D. R. (1964) An analysis of
-transformations. \emph{JRSS B} \bold{26} 211--246.
+transformations. \emph{JRSS B} \bold{26}(2), 211--243.
 
 Guerrero, V.M. (1993) Time-series analysis supported by power
 transformations. \emph{Journal of Forecasting}, \bold{12}, 37--48.

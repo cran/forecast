@@ -9,18 +9,19 @@
 #' methodology performed extremely well on the M3-competition data. (See
 #' Hyndman, et al, 2002, below.)
 #'
-#' @aliases print.ets summary.ets as.character.ets coef.ets tsdiag.ets
+#' @aliases print.ets summary.ets as.character.ets coef.ets
 #'
 #' @inheritParams forecast.ts
 #' @param y a numeric vector or univariate time series of class `ts`
 #' @param model Usually a three-character string identifying method using the
 #' framework terminology of Hyndman et al. (2002) and Hyndman et al. (2008).
 #' The first letter denotes the error type ("A", "M" or "Z"); the second letter
-#' denotes the trend type ("N","A","M" or "Z"); and the third letter denotes
-#' the season type ("N","A","M" or "Z"). In all cases, "N"=none, "A"=additive,
-#' "M"=multiplicative and "Z"=automatically selected. So, for example, "ANN" is
-#' simple exponential smoothing with additive errors, "MAM" is multiplicative
-#' Holt-Winters' method with multiplicative errors, and so on.
+#' denotes the trend type ("N", "A", "M" or "Z"); and the third letter denotes
+#' the season type ("N", "A", "M" or "Z"). In all cases, "N" = none,
+#' "A" = additive, "M" = multiplicative and "Z" = automatically selected. So,
+#' for example, "ANN" is simple exponential smoothing with additive errors,
+#' "MAM" is multiplicative Holt-Winters' method with multiplicative errors, and
+#' so on.
 #'
 #' It is also possible for the model to be of class `ets`, and equal to
 #' the output from a previous call to `ets`. In this case, the same model
@@ -76,8 +77,8 @@
 #' 439--454.
 #'
 #' Hyndman, R.J., Akram, Md., and Archibald, B. (2008) "The admissible
-#' parameter space for exponential smoothing models". \emph{Annals of
-#' Statistical Mathematics}, \bold{60}(2), 407--426.
+#' parameter space for exponential smoothing models". \emph{Annals of the
+#' Institute of Statistical Mathematics}, \bold{60}(2), 407--426.
 #'
 #' Hyndman, R.J., Koehler, A.B., Ord, J.K., and Snyder, R.D. (2008)
 #' \emph{Forecasting with exponential smoothing: the state space approach},
@@ -86,7 +87,6 @@
 #' @examples
 #' fit <- ets(USAccDeaths)
 #' plot(forecast(fit))
-#'
 #' @export
 ets <- function(
   y,
@@ -98,7 +98,7 @@ ets <- function(
   phi = NULL,
   additive.only = FALSE,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   lower = c(rep(0.0001, 3), 0.8),
   upper = c(rep(0.9999, 3), 0.98),
   opt.crit = c("lik", "amse", "mse", "sigma", "mae"),
@@ -114,9 +114,14 @@ ets <- function(
   bounds <- match.arg(bounds)
   ic <- match.arg(ic)
   seriesname <- deparse1(substitute(y))
+  if (!is.ets(model) && !(is_string(model) && nchar(model) == 3L)) {
+    stop(
+      "`model` must be a three-character string or the output of a previous call to `ets()`."
+    )
+  }
 
   if (inherits(y, c("data.frame", "list", "matrix", "mts"))) {
-    stop("y should be a univariate time series")
+    stop("`y` must be a univariate time series.")
   }
   y <- as.ts(y)
   ny <- length(y)
@@ -130,6 +135,7 @@ ets <- function(
   if (inherits(model, "ets") && is.null(lambda)) {
     lambda <- model$lambda
   }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
   if (!is.null(lambda)) {
     y <- BoxCox(y, lambda)
     lambda <- attr(y, "lambda")
@@ -138,12 +144,12 @@ ets <- function(
   }
 
   if (nmse < 1 || nmse > 30) {
-    stop("nmse out of range")
+    stop("`nmse` must be between 1 and 30.")
   }
   m <- max(1, frequency(y))
   if (abs(m - round(m)) > 1e-4) {
     warning(
-      "Non-integer seasonal period. Only non-seasonal models will be considered."
+      "Non-integer seasonal period, only non-seasonal models will be considered."
     )
     m <- 1
   } else {
@@ -151,7 +157,7 @@ ets <- function(
   }
 
   if (any(upper < lower)) {
-    stop("Lower limits must be less than upper limits")
+    stop("`lower` must not be greater than `upper`.")
   }
 
   # If model is an ets object, re-fit model to new data
@@ -170,39 +176,43 @@ ets <- function(
     if (is.na(phi)) {
       phi <- NULL
     }
-    modelcomponents <- paste0(
-      model$components[1],
-      model$components[2],
-      model$components[3]
-    )
+    modelcomponents <- paste(model$components[1:3], collapse = "")
     damped <- (model$components[4] == "TRUE")
     if (use.initial.values) {
       errortype <- substr(modelcomponents, 1, 1)
       trendtype <- substr(modelcomponents, 2, 2)
       seasontype <- substr(modelcomponents, 3, 3)
+      if (seasontype != "N" && m != model$m) {
+        stop(sprintf(
+          "The frequency of `y` must match the seasonal period of `model` (%s) when `use.initial.values = TRUE`.",
+          model$m
+        ))
+      }
 
       # Recompute errors from pegelsresid.C
       e <- pegelsresid.C(
-        y,
-        m,
-        model$initstate,
-        errortype,
-        trendtype,
-        seasontype,
-        damped,
-        alpha,
-        beta,
-        gamma,
-        phi,
-        nmse
+        y = y,
+        m = m,
+        init.state = model$initstate,
+        errortype = errortype,
+        trendtype = trendtype,
+        seasontype = seasontype,
+        damped = damped,
+        alpha = alpha,
+        beta = beta,
+        gamma = gamma,
+        phi = phi,
+        nmse = nmse
       )
 
       # Compute error measures
-      np <- length(model$par) + 1
+      np <- length(model$par)
+      # The information criteria also count the error variance
+      k <- np + 1
       model$loglik <- -0.5 * e$lik
-      model$aic <- e$lik + 2 * np
-      model$bic <- e$lik + log(ny) * np
-      model$aicc <- model$aic + 2 * np * (np + 1) / (ny - np - 1)
+      model$aic <- e$lik + 2 * k
+      model$bic <- e$lik + log(ny) * k
+      model$aicc <- model$aic + 2 * k * (k + 1) / (ny - k - 1)
       model$mse <- e$amse[1]
       model$amse <- mean(e$amse)
 
@@ -218,9 +228,8 @@ ets <- function(
         colnames(model$states)[2] <- "b"
       }
       if (seasontype != "N") {
-        colnames(model$states)[
-          (2 + (trendtype != "N")):ncol(model$states)
-        ] <- paste0("s", 1:m)
+        seascols <- (2 + (trendtype != "N")):ncol(model$states)
+        colnames(model$states)[seascols] <- paste0("s", 1:m)
       }
       model$fitted <- ts(e$fits, frequency = tsp.y[3], start = tsp.y[1])
       model$residuals <- ts(e$e, frequency = tsp.y[3], start = tsp.y[1])
@@ -228,12 +237,7 @@ ets <- function(
       model$x <- orig.y
       model$series <- seriesname
       if (!is.null(lambda)) {
-        model$fitted <- InvBoxCox(
-          model$fitted,
-          lambda,
-          biasadj,
-          var(model$residuals)
-        )
+        model$fitted <- InvBoxCox(model$fitted, lambda, biasadj, model$sigma2)
       }
       model$lambda <- lambda
 
@@ -243,7 +247,7 @@ ets <- function(
       model <- modelcomponents
       if (missing(use.initial.values)) {
         message(
-          "Model is being refit with current smoothing parameters but initial states are being re-estimated.\nSet 'use.initial.values=TRUE' if you want to re-use existing initial values."
+          "Model is being refit with current smoothing parameters but initial states are being re-estimated. Set `use.initial.values = TRUE` to reuse the existing initial values."
         )
       }
     }
@@ -254,35 +258,35 @@ ets <- function(
   seasontype <- substr(model, 3, 3)
 
   if (!errortype %in% c("M", "A", "Z")) {
-    stop("Invalid error type")
+    stop("Invalid error type in `model`.")
   }
   if (!trendtype %in% c("N", "A", "M", "Z")) {
-    stop("Invalid trend type")
+    stop("Invalid trend type in `model`.")
   }
   if (!seasontype %in% c("N", "A", "M", "Z")) {
-    stop("Invalid season type")
+    stop("Invalid season type in `model`.")
   }
 
   if (m < 1 || length(y) <= m) {
-    # warning("I can't handle data with frequency less than 1. Seasonality will be ignored.")
     seasontype <- "N"
   }
   if (m == 1) {
     if (seasontype %in% c("A", "M")) {
-      stop("Nonseasonal data")
+      stop("Can't fit a seasonal model to non-seasonal data.")
     } else {
       substr(model, 3, 3) <- seasontype <- "N"
     }
   }
   if (m > 24) {
     if (seasontype %in% c("A", "M")) {
-      stop("Frequency too high")
+      stop(
+        "Seasonal models are not supported for data with frequency greater than 24. Try `stlf()` for seasonal forecasts."
+      )
     } else if (seasontype == "Z") {
       warning(
-        "I can't handle data with frequency greater than 24. Seasonality will be ignored. Try stlf() if you need seasonal forecasts."
+        "Seasonal models are not supported for data with frequency greater than 24, fitting a non-seasonal model. Try `stlf()` for seasonal forecasts."
       )
       substr(model, 3, 3) <- seasontype <- "N"
-      # m <- 1
     }
   }
 
@@ -294,18 +298,20 @@ ets <- function(
         (additive.only &&
           (errortype == "M" || trendtype == "M" || seasontype == "M"))
     ) {
-      stop("Forbidden model combination")
+      stop("Forbidden model combination.")
     }
   }
 
   data.positive <- (min(y, na.rm = TRUE) > 0)
 
   if (!data.positive && errortype == "M") {
-    stop("Inappropriate model for data with negative or zero values")
+    stop(
+      "Multiplicative error models are not appropriate for data with zero or negative values."
+    )
   }
 
   if (!is.null(damped) && damped && trendtype == "N") {
-    stop("Forbidden model combination")
+    stop("Forbidden model combination.")
   }
 
   n <- sum(!is.na(y))
@@ -324,7 +330,7 @@ ets <- function(
   # Produce something non-optimized for tiny data sets
   if (n <= npars + 4L) {
     if (!is.null(damped) && damped) {
-      warning("Not enough data to use damping")
+      warning("Not enough data to use damping.")
     }
     if (seasontype %in% c("A", "M")) {
       fit <- try(
@@ -345,10 +351,10 @@ ets <- function(
       if (!inherits(fit, "try-error")) {
         fit$call <- match.call()
         fit$method <- as.character(fit)
-        fit$series <- deparse1(substitute(y))
+        fit$series <- seriesname
         return(fit)
       } else {
-        warning("Seasonal component could not be estimated")
+        warning("Seasonal component could not be estimated.")
       }
     }
     if (trendtype %in% c("A", "M")) {
@@ -369,10 +375,10 @@ ets <- function(
       if (!inherits(fit, "try-error")) {
         fit$call <- match.call()
         fit$method <- as.character(fit)
-        fit$series <- deparse1(substitute(y))
+        fit$series <- seriesname
         return(fit)
       } else {
-        warning("Trend component could not be estimated")
+        warning("Trend component could not be estimated.")
       }
     }
     if (trendtype == "N" && seasontype == "N") {
@@ -391,7 +397,7 @@ ets <- function(
       if (!inherits(fit, "try-error")) {
         fit$call <- match.call()
         fit$method <- as.character(fit)
-        fit$series <- deparse1(substitute(y))
+        fit$series <- seriesname
         return(fit)
       }
     }
@@ -432,11 +438,11 @@ ets <- function(
       fit <- fit2
     }
     if (inherits(fit, "try-error")) {
-      stop("Unable to estimate a model.")
+      stop("Can't estimate the model.")
     }
     fit$call <- match.call()
     fit$method <- as.character(fit)
-    fit$series <- deparse1(substitute(y))
+    fit$series <- seriesname
     return(fit)
   }
 
@@ -454,9 +460,7 @@ ets <- function(
   if (seasontype == "Z") {
     seasontype <- c("N", "A", "M")
   }
-  if (is.null(damped)) {
-    damped <- c(TRUE, FALSE)
-  }
+  damped <- damped %||% c(TRUE, FALSE)
   best.ic <- Inf
   for (i in seq_along(errortype)) {
     for (j in seq_along(trendtype)) {
@@ -491,15 +495,15 @@ ets <- function(
           }
           fit <- try(
             etsmodel(
-              y,
-              errortype[i],
-              trendtype[j],
-              seasontype[k],
-              damped[l],
-              alpha,
-              beta,
-              gamma,
-              phi,
+              y = y,
+              errortype = errortype[i],
+              trendtype = trendtype[j],
+              seasontype = seasontype[k],
+              damped = damped[l],
+              alpha = alpha,
+              beta = beta,
+              gamma = gamma,
+              phi = phi,
               lower = lower,
               upper = upper,
               opt.crit = opt.crit,
@@ -527,7 +531,7 @@ ets <- function(
     }
   }
   if (best.ic == Inf) {
-    stop("No model able to be fitted")
+    stop("No model could be fitted.")
   }
 
   model$m <- m
@@ -570,42 +574,6 @@ as.character.ets <- function(x, ...) {
   )
 }
 
-# myRequire <- function(libName) {
-
-#   req.suc <- require(libName, quietly=TRUE, character.only=TRUE)
-#   if(!req.suc) stop("The ",libName," package is not available.")
-
-#   req.suc
-# }
-
-# getNewBounds <- function(par, lower, upper, nstate) {
-
-#   myLower <- NULL
-#   myUpper <- NULL
-
-#   if("alpha" %in% names(par)) {
-#     myLower <- c(myLower, lower[1])
-#     myUpper <- c(myUpper, upper[1])
-#   }
-#   if("beta" %in% names(par)) {
-#     myLower <- c(myLower, lower[2])
-#     myUpper <- c(myUpper, upper[2])
-#   }
-#   if("gamma" %in% names(par)) {
-#     myLower <- c(myLower, lower[3])
-#     myUpper <- c(myUpper, upper[3])
-#   }
-#   if("phi" %in% names(par)) {
-#     myLower <- c(myLower, lower[4])
-#     myUpper <- c(myUpper, upper[4])
-#   }
-
-#   myLower <- c(myLower,rep(-1e8,nstate))
-#   myUpper <- c(myUpper,rep(1e8,nstate))
-
-#   list(lower=myLower, upper=myUpper)
-# }
-
 etsmodel <- function(
   y,
   errortype,
@@ -626,10 +594,7 @@ etsmodel <- function(
   seed = NULL,
   trace = FALSE
 ) {
-  tsp.y <- tsp(y)
-  if (is.null(tsp.y)) {
-    tsp.y <- c(1, length(y), 1)
-  }
+  tsp.y <- tsp(y) %||% c(1, length(y), 1)
   if (seasontype != "N") {
     m <- tsp.y[3]
   } else {
@@ -650,17 +615,17 @@ etsmodel <- function(
 
   # Initialize smoothing parameters
   par <- initparam(
-    alpha,
-    beta,
-    gamma,
-    phi,
-    trendtype,
-    seasontype,
-    damped,
-    lower,
-    upper,
-    m,
-    bounds
+    alpha = alpha,
+    beta = beta,
+    gamma = gamma,
+    phi = phi,
+    trendtype = trendtype,
+    seasontype = seasontype,
+    damped = damped,
+    lower = lower,
+    upper = upper,
+    m = m,
+    bounds = bounds
   )
   names(alpha) <- names(beta) <- names(gamma) <- names(phi) <- NULL
   par.noopt <- c(alpha = alpha, beta = beta, gamma = gamma, phi = phi)
@@ -680,8 +645,6 @@ etsmodel <- function(
     phi <- par["phi"]
   }
 
-  #    if(errortype=="M" | trendtype=="M" | seasontype=="M")
-  #        bounds="usual"
   if (!check.param(alpha, beta, gamma, phi, lower, upper, bounds, m)) {
     cat(
       "Model: ETS(",
@@ -694,7 +657,7 @@ etsmodel <- function(
       ")",
       sep = ""
     )
-    stop("Parameters out of range")
+    stop("Parameters out of range.")
   }
 
   # Initialize state
@@ -739,15 +702,15 @@ etsmodel <- function(
   )
 
   fred <- etsNelderMead(
-    par,
-    env,
-    -Inf,
-    sqrt(.Machine$double.eps),
-    1.0,
-    0.5,
-    2.0,
-    trace,
-    maxit
+    par = par,
+    env = env,
+    abstol = -Inf,
+    intol = sqrt(.Machine$double.eps),
+    alpha = 1.0,
+    beta = 0.5,
+    gamma = 2.0,
+    trace = trace,
+    maxit = maxit
   )
   fit.par <- fred$par
   names(fit.par) <- names(par)
@@ -775,18 +738,18 @@ etsmodel <- function(
   }
 
   e <- pegelsresid.C(
-    y,
-    m,
-    init.state,
-    errortype,
-    trendtype,
-    seasontype,
-    damped,
-    alpha,
-    beta,
-    gamma,
-    phi,
-    nmse
+    y = y,
+    m = m,
+    init.state = init.state,
+    errortype = errortype,
+    trendtype = trendtype,
+    seasontype = seasontype,
+    damped = damped,
+    alpha = alpha,
+    beta = beta,
+    gamma = gamma,
+    phi = phi,
+    nmse = nmse
   )
 
   np <- np + 1
@@ -844,12 +807,12 @@ etsTargetFunctionInitWrapper <- function(
   names(par.noopt) <- pnames2
   alpha <- c(par["alpha"], par.noopt["alpha"])["alpha"]
   if (is.na(alpha)) {
-    stop("alpha problem!")
+    stop("Can't find `alpha` in the parameters.")
   }
   if (trendtype != "N") {
     beta <- c(par["beta"], par.noopt["beta"])["beta"]
     if (is.na(beta)) {
-      stop("beta Problem!")
+      stop("Can't find `beta` in the parameters.")
     }
   } else {
     beta <- NULL
@@ -857,7 +820,7 @@ etsTargetFunctionInitWrapper <- function(
   if (seasontype != "N") {
     gamma <- c(par["gamma"], par.noopt["gamma"])["gamma"]
     if (is.na(gamma)) {
-      stop("gamma Problem!")
+      stop("Can't find `gamma` in the parameters.")
     }
   } else {
     m <- 1
@@ -866,39 +829,20 @@ etsTargetFunctionInitWrapper <- function(
   if (damped) {
     phi <- c(par["phi"], par.noopt["phi"])["phi"]
     if (is.na(phi)) {
-      stop("phi Problem!")
+      stop("Can't find `phi` in the parameters.")
     }
   } else {
     phi <- NULL
   }
 
   # determine which values to optimize and which ones are given by the user/not needed
-  optAlpha <- !is.null(alpha)
-  optBeta <- !is.null(beta)
-  optGamma <- !is.null(gamma)
-  optPhi <- !is.null(phi)
-
-  givenAlpha <- FALSE
-  givenBeta <- FALSE
-  givenGamma <- FALSE
-  givenPhi <- FALSE
-
-  if (!is.null(par.noopt["alpha"]) && !is.na(par.noopt["alpha"])) {
-    optAlpha <- FALSE
-    givenAlpha <- TRUE
-  }
-  if (!is.null(par.noopt["beta"]) && !is.na(par.noopt["beta"])) {
-    optBeta <- FALSE
-    givenBeta <- TRUE
-  }
-  if (!is.null(par.noopt["gamma"]) && !is.na(par.noopt["gamma"])) {
-    optGamma <- FALSE
-    givenGamma <- TRUE
-  }
-  if (!is.null(par.noopt["phi"]) && !is.na(par.noopt["phi"])) {
-    optPhi <- FALSE
-    givenPhi <- TRUE
-  }
+  given <- names(par.noopt)
+  optAlpha <- !"alpha" %in% given
+  givenBeta <- "beta" %in% given
+  optBeta <- !is.null(beta) && !givenBeta
+  givenGamma <- "gamma" %in% given
+  optGamma <- !is.null(gamma) && !givenGamma
+  optPhi <- !is.null(phi) && !"phi" %in% given
 
   if (!damped) {
     phi <- 1
@@ -910,44 +854,31 @@ etsTargetFunctionInitWrapper <- function(
     gamma <- 0
   }
 
-  #  cat("alpha: ", alpha)
-  #  cat(" beta: ", beta)
-  #  cat(" gamma: ", gamma)
-  #  cat(" phi: ", phi, "\n")
-  #
-  #  cat("useAlpha: ", useAlpha)
-  #  cat(" useBeta: ", useBeta)
-  #  cat(" useGamma: ", useGamma)
-  #  cat(" usePhi: ", usePhi, "\n")
-
   env <- new.env(parent = emptyenv())
 
   res <- etsTargetFunctionInit(
-    p_y = y,
-    p_nstate = nstate,
-    p_errortype = switch(errortype, A = 1L, M = 2L),
-    p_trendtype = switch(trendtype, N = 0L, A = 1L, M = 2L),
-    p_seasontype = switch(seasontype, N = 0L, A = 1L, M = 2L),
-    p_damped = damped,
-    p_lower = lowerb,
-    p_upper = upperb,
-    p_opt_crit = opt.crit,
-    p_nmse = as.integer(nmse),
-    p_bounds = bounds,
-    p_m = m,
-    p_optAlpha = optAlpha,
-    p_optBeta = optBeta,
-    p_optGamma = optGamma,
-    p_optPhi = optPhi,
-    p_givenAlpha = givenAlpha,
-    p_givenBeta = givenBeta,
-    p_givenGamma = givenGamma,
-    p_givenPhi = givenPhi,
-    p_alpha = alpha,
-    p_beta = beta,
-    p_gamma = gamma,
-    p_phi = phi,
-    p_rho = env
+    y = y,
+    nstate = nstate,
+    errortype = switch(errortype, A = 1L, M = 2L),
+    trendtype = switch(trendtype, N = 0L, A = 1L, M = 2L),
+    seasontype = switch(seasontype, N = 0L, A = 1L, M = 2L),
+    lower = lowerb,
+    upper = upperb,
+    opt_crit = opt.crit,
+    nmse = as.integer(nmse),
+    bounds = bounds,
+    m = m,
+    optAlpha = optAlpha,
+    optBeta = optBeta,
+    optGamma = optGamma,
+    optPhi = optPhi,
+    givenBeta = givenBeta,
+    givenGamma = givenGamma,
+    alpha = alpha,
+    beta = beta,
+    gamma = gamma,
+    phi = phi,
+    rho = env
   )
   res
 }
@@ -969,7 +900,7 @@ initparam <- function(
     lower[1L:3L] <- lower[1L:3L] * 0
     upper[1L:3L] <- upper[1L:3L] * 0 + 1e-3
   } else if (any(lower > upper)) {
-    stop("Inconsistent parameter boundaries")
+    stop("`lower` must not be greater than `upper`.")
   }
 
   # Select alpha
@@ -1055,7 +986,7 @@ initstate <- function(y, trendtype, seasontype) {
     n <- length(y)
     y <- na.interp(y)
     if (n < 4) {
-      stop("You've got to be joking (not enough data).")
+      stop("Not enough data to fit the model.")
     } else if (n < 3 * m) {
       # Fit simple Fourier model
       fouriery <- fourier(y, 1)
@@ -1098,12 +1029,25 @@ initstate <- function(y, trendtype, seasontype) {
   }
 
   maxn <- min(max(10, 2 * m), length(y.sa))
+  # A leading run of missing values can leave too few usable observations
+  # in the initial window; widen it (up to the full series) until there
+  # are enough, rather than erroring out on an arbitrary cutoff.
+  min.needed <- if (trendtype == "N") 1L else 2L
+  navail <- cumsum(!is.na(y.sa))
+  if (navail[length(navail)] < min.needed) {
+    stop("Not enough non-missing observations to initialize the model.")
+  }
+  maxn <- max(maxn, which(navail >= min.needed)[1L])
+
+  y0 <- head(y.sa, maxn)
+  ok <- !is.na(y0)
   if (trendtype == "N") {
-    l0 <- mean(head(y.sa, maxn))
+    l0 <- mean(y0[ok])
     b0 <- NULL
   } else {
-    # Simple linear regression on seasonally adjusted data
-    fit <- lsfit(seq(maxn), head(y.sa, maxn))
+    # Simple linear regression on seasonally adjusted data,
+    # ignoring any missing values
+    fit <- lsfit(seq_len(maxn)[ok], y0[ok])
     if (trendtype == "A") {
       l0 <- fit$coefficients[1]
       b0 <- fit$coefficients[2]
@@ -1127,8 +1071,9 @@ initstate <- function(y, trendtype, seasontype) {
       }
       if (l0 < 1e-8 || b0 < 1e-8) {
         # Simple linear approximation didn't work.
-        l0 <- max(y.sa[1], 1e-3)
-        b0 <- max(y.sa[2] / y.sa[1], 1e-3)
+        y.ok <- y0[ok]
+        l0 <- max(y.ok[1], 1e-3)
+        b0 <- max(y.ok[2] / y.ok[1], 1e-3)
       }
     }
   }
@@ -1140,117 +1085,9 @@ initstate <- function(y, trendtype, seasontype) {
   c(l0, b0, init.seas)
 }
 
-lik <- function(
-  par,
-  y,
-  nstate,
-  errortype,
-  trendtype,
-  seasontype,
-  damped,
-  par.noopt,
-  lowerb,
-  upperb,
-  opt.crit,
-  nmse,
-  bounds,
-  m,
-  pnames,
-  pnames2
-) {
-  names(par) <- pnames
-  names(par.noopt) <- pnames2
-  alpha <- c(par["alpha"], par.noopt["alpha"])["alpha"]
-  if (is.na(alpha)) {
-    stop("alpha problem!")
-  }
-  if (trendtype != "N") {
-    beta <- c(par["beta"], par.noopt["beta"])["beta"]
-    if (is.na(beta)) {
-      stop("beta Problem!")
-    }
-  } else {
-    beta <- NULL
-  }
-  if (seasontype != "N") {
-    gamma <- c(par["gamma"], par.noopt["gamma"])["gamma"]
-    if (is.na(gamma)) {
-      stop("gamma Problem!")
-    }
-  } else {
-    m <- 1
-    gamma <- NULL
-  }
-  if (damped) {
-    phi <- c(par["phi"], par.noopt["phi"])["phi"]
-    if (is.na(phi)) {
-      stop("phi Problem!")
-    }
-  } else {
-    phi <- NULL
-  }
-
-  if (!check.param(alpha, beta, gamma, phi, lowerb, upperb, bounds, m)) {
-    return(Inf)
-  }
-
-  np <- length(par)
-
-  init.state <- par[(np - nstate + 1):np]
-  # Add extra state
-  if (seasontype != "N") {
-    init.state <- c(
-      init.state,
-      m * (seasontype == "M") - sum(init.state[(2 + (trendtype != "N")):nstate])
-    )
-  }
-  # Check states
-  if (seasontype == "M") {
-    seas.states <- init.state[-(1:(1 + (trendtype != "N")))]
-    if (min(seas.states) < 0) {
-      return(Inf)
-    }
-  }
-
-  e <- pegelsresid.C(
-    y,
-    m,
-    init.state,
-    errortype,
-    trendtype,
-    seasontype,
-    damped,
-    alpha,
-    beta,
-    gamma,
-    phi,
-    nmse
-  )
-
-  if (is.na(e$lik)) {
-    return(Inf)
-  }
-  if (e$lik < -1e10) {
-    # Avoid perfect fits
-    return(-1e10)
-  }
-
-  #      cat("lik: ", e$lik, "\n")
-  #    points(alpha,e$lik,col=2)
-
-  switch(
-    opt.crit,
-    lik = e$lik,
-    mse = e$amse[1],
-    amse = mean(e$amse),
-    sigma = mean(e$e^2),
-    mae = mean(abs(e$e))
-  )
-}
-
 #' @export
 print.ets <- function(x, ...) {
-  cat(paste(x$method, "\n\n"))
+  cat(x$method, "\n\n")
   if (!is.null(x$call)) {
     cat("Call:", deparse(x$call), "", sep = "\n")
   }
@@ -1299,12 +1136,6 @@ print.ets <- function(x, ...) {
     cat("\n\n")
     print(stats)
   }
-  #    cat("\n  AIC:    ")
-  #    cat(round(x$aic,4))
-  #    cat("\n  AICc:   ")
-  #    cat(round(x$aicc,4))
-  #    cat("\n  BIC:    ")
-  #    cat(round(x$bic,4))
 }
 
 pegelsresid.C <- function(
@@ -1324,7 +1155,7 @@ pegelsresid.C <- function(
   n <- length(y)
   p <- length(init.state)
   x <- numeric(p * (n + 1))
-  x[1:p] <- init.state
+  x[seq_len(p)] <- init.state
   if (!damped) {
     phi <- 1
   }
@@ -1363,9 +1194,7 @@ pegelsresid.C <- function(
 }
 
 admissible <- function(alpha, beta, gamma, phi, m) {
-  if (is.null(phi)) {
-    phi <- 1
-  }
+  phi <- phi %||% 1
   if (phi < 0 || phi > 1 + 1e-8) {
     return(0)
   }
@@ -1380,9 +1209,7 @@ admissible <- function(alpha, beta, gamma, phi, m) {
     }
   } else if (m > 1) {
     # Seasonal model
-    if (is.null(beta)) {
-      beta <- 0
-    }
+    beta <- beta %||% 0
     if (gamma < max(1 - 1 / phi - alpha, 0) || gamma > 1 + 1 / phi - alpha) {
       return(0)
     }
@@ -1402,8 +1229,6 @@ admissible <- function(alpha, beta, gamma, phi, m) {
       1
     )
     roots <- polyroot(P)
-
-    # cat("maxpolyroots: ", max(abs(roots)), "\n")
 
     if (max(abs(roots)) > 1 + 1e-10) {
       return(0)
@@ -1434,14 +1259,12 @@ admissible <- function(alpha, beta, gamma, phi, m) {
 #' @seealso [ets()]
 #' @keywords hplot
 #' @examples
-#'
 #' fit <- ets(USAccDeaths)
 #' plot(fit)
 #' plot(fit, plot.type = "single", ylab = "", col = 1:3)
 #'
 #' library(ggplot2)
 #' autoplot(fit)
-#'
 #' @export
 plot.ets <- function(x, ...) {
   if (!is.null(x$lambda)) {

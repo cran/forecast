@@ -1,7 +1,8 @@
 # Author: srazbash
 ###############################################################################
 
-fitPreviousBATSModel <- function(y, model, biasadj = FALSE) {
+fitPreviousBATSModel <- function(y, model, biasadj = NULL) {
+  biasadj <- biasadj %||% attr(model$lambda, "biasadj") %||% FALSE
   seasonal.periods <- model$seasonal.periods
   if (!is.null(seasonal.periods)) {
     seasonal.periods <- as.integer(sort(seasonal.periods))
@@ -52,7 +53,7 @@ fitPreviousBATSModel <- function(y, model, biasadj = FALSE) {
   fitted.values.and.errors <- calcModel(y.touse, model$seed.states, F, g$g, w)
   e <- fitted.values.and.errors$e
   fitted.values <- fitted.values.and.errors$y.hat
-  variance <- sum((e * e)) / length(y)
+  variance <- sum(e^2) / length(y)
   if (!is.null(lambda)) {
     fitted.values <- InvBoxCox(
       fitted.values,
@@ -63,6 +64,9 @@ fitPreviousBATSModel <- function(y, model, biasadj = FALSE) {
   }
 
   model.for.output <- model
+  if (!is.null(model$lambda)) {
+    attr(model.for.output$lambda, "biasadj") <- biasadj
+  }
   model.for.output$variance <- variance
   model.for.output$fitted.values <- c(fitted.values)
   model.for.output$errors <- c(e)
@@ -132,19 +136,12 @@ fitSpecificBATS <- function(
     if (!is.null(seasonal.periods)) {
       gamma.v <- rep(.001, length(seasonal.periods))
       s.vector <- numeric(sum(seasonal.periods))
-      # for(s in seasonal.periods) {
-      #  s.vector <- cbind(s.vector, numeric(s))
-      # }
     } else {
       gamma.v <- NULL
       s.vector <- NULL
     }
     if (use.box.cox) {
-      if (!is.null(init.box.cox)) {
-        lambda <- init.box.cox
-      } else {
-        lambda <- BoxCox.lambda(y, lower = 0, upper = 1.5)
-      }
+      lambda <- init.box.cox %||% BoxCox.lambda(y, lower = 0, upper = 1.5)
       y.transformed <- BoxCox(y, lambda = lambda)
       lambda <- attr(y.transformed, "lambda")
     } else {
@@ -164,8 +161,6 @@ fitSpecificBATS <- function(
     } else {
       s.vector <- NULL
     }
-    # ar.coefs <- paramz$ar.coefs
-    # ma.coefs <- paramz$ma.coefs
     ## Check for the existence of ARMA() coefficients
     if (!is.null(ar.coefs)) {
       p <- length(ar.coefs)
@@ -211,14 +206,12 @@ fitSpecificBATS <- function(
   )
   par.scale <- makeParscaleBATS(param.vector$control)
 
-  # w <- makeWMatrix(small.phi=small.phi, seasonal.periods=seasonal.periods, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
   w <- makeBATSWMatrix(
     smallPhi = small.phi,
     sPeriods = seasonal.periods,
     arCoefs = ar.coefs,
     maCoefs = ma.coefs
   )
-  # g <- makeGMatrix(alpha=alpha, beta=beta.v, gamma.vector=gamma, seasonal.periods=seasonal.periods, p=p, q=q)
   g <- makeBATSGMatrix(
     as.numeric(alpha),
     beta.v,
@@ -242,20 +235,13 @@ fitSpecificBATS <- function(
   if (use.box.cox) {
     y.transformed <- BoxCox(y, lambda = lambda)
     lambda <- attr(y.transformed, "lambda")
-    # x.nought <- BoxCox(x.nought, lambda=lambda)
     y.tilda <- calcModel(y.transformed, x.nought, F, g$g, w)$e
   } else {
     y.tilda <- calcModel(y, x.nought, F, g$g, w)$e
   }
   w.tilda.transpose <- matrix(0, nrow = length(y), ncol = ncol(w$w.transpose))
   w.tilda.transpose[1, ] <- w$w.transpose
-  # for(i in 2:length(y)) {
-  #  w.tilda.transpose[i,] <- w.tilda.transpose[(i-1),] %*% D
-  # }
-  w.tilda.transpose <- calcWTilda(
-    wTildaTranspose = w.tilda.transpose,
-    D = D
-  )
+  calcWTilda(wTildaTranspose = w.tilda.transpose, D = D)
   ## If there is a seasonal component in the model, then the follow adjustment need to be made so that the seed states can be found
   if (!is.null(seasonal.periods)) {
     # drop the lines from w.tilda.transpose that correspond to the last seasonal value of each seasonal period
@@ -281,7 +267,7 @@ fitSpecificBATS <- function(
     )
   } else {
     # Remove the AR() and MA() bits if they exist
-    if ((p != 0) || (q != 0)) {
+    if (p != 0 || q != 0) {
       end.cut <- ncol(w.tilda.transpose)
       start.cut <- end.cut - (p + q) + 1
       w.tilda.transpose <- w.tilda.transpose[, -c(start.cut:end.cut)]
@@ -289,13 +275,8 @@ fitSpecificBATS <- function(
     x.nought <- lm(t(y.tilda) ~ w.tilda.transpose - 1)$coefficients
     x.nought <- matrix(x.nought, nrow = length(x.nought), ncol = 1)
     ## Replace the AR() and MA() bits if they exist
-    if ((p != 0) || (q != 0)) {
-      arma.seed.states <- numeric((p + q))
-      arma.seed.states <- matrix(
-        arma.seed.states,
-        nrow = length(arma.seed.states),
-        ncol = 1
-      )
+    if (p != 0 || q != 0) {
+      arma.seed.states <- matrix(0, nrow = p + q, ncol = 1)
       x.nought <- rbind(x.nought, arma.seed.states)
     }
   }
@@ -319,7 +300,6 @@ fitSpecificBATS <- function(
   ## Second pass of optimisation
   if (use.box.cox) {
     # Un-transform the seed states
-    # x.nought.untransformed <- InvBoxCox(x.nought, lambda=lambda)
     opt.env$x.nought.untransformed <- InvBoxCox(x.nought, lambda = lambda)
     # Optimise the likelihood function
     optim.like <- optim(
@@ -352,17 +332,16 @@ fitSpecificBATS <- function(
     # Transform the seed states
     x.nought <- BoxCox(opt.env$x.nought.untransformed, lambda = lambda)
     lambda <- attr(x.nought, "lambda")
+    attr(x.nought, "lambda") <- NULL
 
     ## Calculate the variance:
     # 1. Re-set up the matrices
-    # w <- makeWMatrix(small.phi=small.phi, seasonal.periods=seasonal.periods, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
     w <- makeBATSWMatrix(
       smallPhi = small.phi,
       sPeriods = seasonal.periods,
       arCoefs = ar.coefs,
       maCoefs = ma.coefs
     )
-    # g <- makeGMatrix(alpha=alpha, beta=beta.v, gamma.vector=gamma, seasonal.periods=seasonal.periods, p=p, q=q)
     g <- makeBATSGMatrix(
       as.numeric(alpha),
       beta.v,
@@ -385,7 +364,7 @@ fitSpecificBATS <- function(
     lambda <- attr(y.transformed, "lambda")
     fitted.values.and.errors <- calcModel(y.transformed, x.nought, F, g$g, w)
     e <- fitted.values.and.errors$e
-    variance <- sum((e * e)) / length(y)
+    variance <- sum(e^2) / length(y)
     fitted.values <- InvBoxCox(
       fitted.values.and.errors$y.hat,
       lambda = lambda,
@@ -393,8 +372,6 @@ fitSpecificBATS <- function(
       variance
     )
     attr(lambda, "biasadj") <- biasadj
-    # e <- InvBoxCox(e, lambda=lambda)
-    # ee <- y-fitted.values
   } else {
     # else if we are not using the Box-Cox transformation
     # Optimise the likelihood function
@@ -444,14 +421,12 @@ fitSpecificBATS <- function(
 
     ## Calculate the variance:
     # 1. Re-set up the matrices
-    # w <- makeWMatrix(small.phi=small.phi, seasonal.periods=seasonal.periods, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
     w <- makeBATSWMatrix(
       smallPhi = small.phi,
       sPeriods = seasonal.periods,
       arCoefs = ar.coefs,
       maCoefs = ma.coefs
     )
-    # g <- makeGMatrix(alpha=alpha, beta=beta.v, gamma.vector=gamma, seasonal.periods=seasonal.periods, p=p, q=q)
     g <- makeBATSGMatrix(
       as.numeric(alpha),
       beta.v,
@@ -463,7 +438,7 @@ fitSpecificBATS <- function(
     F <- makeFMatrix(
       alpha = alpha,
       beta = beta.v,
-      small.phi <- small.phi,
+      small.phi = small.phi,
       seasonal.periods = seasonal.periods,
       gamma.bold.matrix = g$gamma.bold.matrix,
       ar.coefs = ar.coefs,
@@ -473,7 +448,7 @@ fitSpecificBATS <- function(
     fitted.values.and.errors <- calcModel(y, x.nought, F, g$g, w)
     e <- fitted.values.and.errors$e
     fitted.values <- fitted.values.and.errors$y.hat
-    variance <- sum((e * e)) / length(y)
+    variance <- sum(e^2) / length(y)
   }
   # Get the likelihood
   likelihood <- optim.like$value
@@ -516,7 +491,7 @@ calcModel <- function(y, x.nought, F, g, w) {
   x[, 1] <- F %*% x.nought + g %*% e[, 1]
   y <- matrix(y, nrow = 1, ncol = length.ts)
 
-  loop <- calcBATS(
+  calcBATS(
     y = y,
     yHat = y.hat,
     wTranspose = w$w.transpose,
@@ -526,7 +501,7 @@ calcModel <- function(y, x.nought, F, g, w) {
     e = e
   )
 
-  list(y.hat = loop$y.hat, e = loop$e, x = loop$x)
+  list(y.hat = y.hat, e = e, x = x)
 }
 
 calcLikelihood <- function(
@@ -561,10 +536,8 @@ calcLikelihood <- function(
     gamma.start <- 3
   }
   if (!is.null(seasonal.periods)) {
-    gamma.vector <- param.vector[
-      gamma.start:(gamma.start + length(seasonal.periods) - 1)
-    ]
-    final.gamma.pos <- gamma.start + length(gamma.vector) - 1
+    final.gamma.pos <- gamma.start + length(seasonal.periods) - 1
+    gamma.vector <- param.vector[gamma.start:final.gamma.pos]
   } else {
     gamma.vector <- NULL
     final.gamma.pos <- gamma.start - 1
@@ -588,9 +561,6 @@ calcLikelihood <- function(
     ma.coefs <- NULL
   }
   x.nought <- BoxCox(opt.env$x.nought.untransformed, lambda = box.cox.parameter)
-  lambda <- attr(x.nought, "lambda")
-  # w <- makeWMatrix(small.phi=small.phi, seasonal.periods=seasonal.periods, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
-  # w <- makeBATSWMatrix(smallPhi = small.phi, sPeriods = seasonal.periods, arCoefs = ar.coefs, maCoefs = ma.coefs)
   updateWtransposeMatrix(
     wTranspose = opt.env$w.transpose,
     smallPhi = small.phi,
@@ -601,8 +571,6 @@ calcLikelihood <- function(
     q = as.integer(q)
   )
 
-  # g <- makeGMatrix(alpha=alpha, beta=beta, gamma.vector=gamma.vector, seasonal.periods=seasonal.periods, p=p, q=q)
-  # g <- makeBATSGMatrix(as.numeric(alpha), beta.v, gamma.vector, seasonal.periods, as.integer(p), as.integer(q))
   updateGMatrix(
     g = opt.env$g,
     gammaBold = opt.env$gamma.bold.matrix,
@@ -612,20 +580,18 @@ calcLikelihood <- function(
     seasonalPeriods = seasonal.periods
   )
 
-  # F <- makeFMatrix(alpha=alpha, beta=beta.v, small.phi=small.phi, seasonal.periods=seasonal.periods, gamma.bold.matrix=g$gamma.bold.matrix, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
   updateFMatrix(
-    opt.env$F,
-    small.phi,
-    alpha,
-    beta.v,
-    opt.env$gamma.bold.matrix,
-    ar.coefs,
-    ma.coefs,
-    tau
+    F = opt.env$F,
+    smallPhi = small.phi,
+    alpha = alpha,
+    beta = beta.v,
+    gammaBold = opt.env$gamma.bold.matrix,
+    ar = ar.coefs,
+    ma = ma.coefs,
+    tau = tau
   )
 
   mat.transformed.y <- BoxCox(opt.env$y, box.cox.parameter)
-  lambda <- attr(mat.transformed.y, "lambda")
   n <- ncol(opt.env$y)
 
   calcBATSFaster(
@@ -657,7 +623,6 @@ calcLikelihood <- function(
       small.phi = small.phi,
       ar.coefs = ar.coefs,
       ma.coefs = ma.coefs,
-      tau = tau,
       bc.lower = bc.lower,
       bc.upper = bc.upper
     )
@@ -699,10 +664,8 @@ calcLikelihoodNOTransformed <- function(
     gamma.start <- 2
   }
   if (!is.null(seasonal.periods)) {
-    gamma.vector <- param.vector[
-      gamma.start:(gamma.start + length(seasonal.periods) - 1)
-    ]
-    final.gamma.pos <- gamma.start + length(gamma.vector) - 1
+    final.gamma.pos <- gamma.start + length(seasonal.periods) - 1
+    gamma.vector <- param.vector[gamma.start:final.gamma.pos]
   } else {
     gamma.vector <- NULL
     final.gamma.pos <- gamma.start - 1
@@ -726,8 +689,6 @@ calcLikelihoodNOTransformed <- function(
     ma.coefs <- NULL
   }
 
-  # w <- makeWMatrix(small.phi=small.phi, seasonal.periods=seasonal.periods, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
-  # w <- makeBATSWMatrix(smallPhi = small.phi, sPeriods = seasonal.periods, arCoefs = ar.coefs, maCoefs = ma.coefs)
   updateWtransposeMatrix(
     wTranspose = opt.env$w.transpose,
     smallPhi = small.phi,
@@ -737,8 +698,6 @@ calcLikelihoodNOTransformed <- function(
     p = as.integer(p),
     q = as.integer(q)
   )
-  # g <- makeGMatrix(alpha=alpha, beta=beta, gamma.vector=gamma.vector, seasonal.periods=seasonal.periods, p=p, q=q)
-  # g <- makeBATSGMatrix(alpha, beta.v, gamma.vector, seasonal.periods, as.integer(p), as.integer(q))
   updateGMatrix(
     g = opt.env$g,
     gammaBold = opt.env$gamma.bold.matrix,
@@ -748,31 +707,17 @@ calcLikelihoodNOTransformed <- function(
     seasonalPeriods = seasonal.periods
   )
 
-  # F <- makeFMatrix(alpha=alpha, beta=beta.v, small.phi=small.phi, seasonal.periods=seasonal.periods, gamma.bold.matrix=g$gamma.bold.matrix, ar.coefs=ar.coefs, ma.coefs=ma.coefs)
   updateFMatrix(
-    opt.env$F,
-    small.phi,
-    alpha,
-    beta.v,
-    opt.env$gamma.bold.matrix,
-    ar.coefs,
-    ma.coefs,
-    tau
+    F = opt.env$F,
+    smallPhi = small.phi,
+    alpha = alpha,
+    beta = beta.v,
+    gammaBold = opt.env$gamma.bold.matrix,
+    ar = ar.coefs,
+    ma = ma.coefs,
+    tau = tau
   )
   n <- ncol(opt.env$y)
-
-  #########################################################################################
-  # e <- calcModel(y=y, x.nought=x.nought, F=F, g=g$g, w=w)$e
-  ######################
-  #### calcModel() code:
-  ##
-  # x <- matrix(0, nrow=length(x.nought), ncol=n)
-  # y.hat <- matrix(0,nrow=1, ncol=n)
-  # e <- matrix(0, nrow=1, ncol=n)
-  # opt.env$y.hat[,1] <- w$w.transpose %*% x.nought
-  # opt.env$e[,1] <- opt.env$y[,1]-opt.env$y.hat[,1]
-  # opt.env$x[,1] <- opt.env$F %*% x.nought + g$g %*% opt.env$e[,1]
-  # mat.y <- matrix(opt.env$y, nrow=1, ncol=n)
 
   calcBATSFaster(
     y = opt.env$y,
@@ -789,12 +734,8 @@ calcLikelihoodNOTransformed <- function(
     p = as.integer(p),
     q = as.integer(q)
   )
-  ##
-  ####
-  ####################################################################
 
-  log.likelihood <- n * log(sum(opt.env$e * opt.env$e))
-  # D <- opt.env$F - g$g %*% w$w.transpose
+  log.likelihood <- n * log(sum(opt.env$e^2))
   opt.env$D <- opt.env$F - opt.env$g %*% opt.env$w.transpose
 
   if (
@@ -803,8 +744,7 @@ calcLikelihoodNOTransformed <- function(
       box.cox = NULL,
       small.phi = small.phi,
       ar.coefs = ar.coefs,
-      ma.coefs = ma.coefs,
-      tau = tau
+      ma.coefs = ma.coefs
     )
   ) {
     return(log.likelihood)

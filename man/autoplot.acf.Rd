@@ -78,7 +78,7 @@ CCF is plotted.}
 
 \item{na.action}{function to handle missing values. Default is
 \code{\link[stats:na.contiguous]{stats::na.contiguous()}}. Useful alternatives are
-\code{\link[stats:na.fail]{stats::na.pass()}} and \code{\link[=na.interp]{na.interp()}}.}
+\code{\link[stats:na.pass]{stats::na.pass()}} and \code{\link[=na.interp]{na.interp()}}.}
 
 \item{demean}{Should covariances be about the sample means?}
 
@@ -96,17 +96,14 @@ confidence intervals.}
 A ggplot object.
 }
 \description{
-Produces a ggplot object of their equivalent Acf, Pacf, Ccf, taperedacf and
-taperedpacf functions.
+Produces ggplot versions of the plots from \code{\link[=Acf]{Acf()}}, \code{\link[=Pacf]{Pacf()}}, \code{\link[=Ccf]{Ccf()}},
+\code{\link[=taperedacf]{taperedacf()}} and \code{\link[=taperedpacf]{taperedpacf()}}.
 }
 \details{
 If \code{autoplot} is given an \code{acf} or \code{mpacf} object, then an
 appropriate ggplot object will be created.
-
-ggtaperedpacf
 }
 \examples{
-
 library(ggplot2)
 ggAcf(wineind)
 wineind |> Acf(plot = FALSE) |> autoplot()
@@ -116,10 +113,9 @@ ggtaperedacf(wineind)
 ggtaperedpacf(wineind)
 }
 ggCcf(mdeaths, fdeaths)
-
 }
 \seealso{
-\code{\link[stats:plot.acf]{stats::plot.acf()}} \code{\link[=Acf]{Acf()}}, [stats::acf(), \code{\link[=taperedacf]{taperedacf()}}
+\code{\link[stats:plot.acf]{stats::plot.acf()}}, \code{\link[=Acf]{Acf()}}, \code{\link[stats:acf]{stats::acf()}}, \code{\link[=taperedacf]{taperedacf()}}
 }
 \author{
 Mitchell O'Hara-Wild

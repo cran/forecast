@@ -38,7 +38,6 @@ test_that("Test tbats() and forecasts", {
   # Test length of forecast
   expect_length(forecast(tbatsfit1)$mean, 2 * frequency(wineind))
   expect_length(forecast(tbatsfit2)$mean, 10)
-  # expect_true(length(forecast(tbatsfit3)$mean) == 2 * frequency(woolyrnq))
   expect_length(forecast(tbatsfit4)$mean, 10)
   # Test inappropriate levels
   expect_error(forecast(tbatsfit1, level = -10))
@@ -49,8 +48,125 @@ test_that("Test tbats() and forecasts", {
   ))
 })
 
-#test_that("Test tbats() with parallel", {
-# Tests will not run on Travis in parallel
-# expect_output(print(tbats(woolyrnq, num.cores = 1)), regexp = "TBATS")
-# expect_output(print(tbats(elecsales, num.cores = 1, use.trend = FALSE)), regexp = "BATS")
-#})
+test_that("tbats() selects harmonics independently of period order", {
+  set.seed(42)
+  y <- 10 +
+    sin(2 * pi * (1:120) / 4) +
+    0.5 * sin(2 * pi * (1:120) / 6) +
+    rnorm(120, sd = 0.1)
+  fit <- function(periods) {
+    tbats(
+      y,
+      seasonal.periods = periods,
+      use.box.cox = FALSE,
+      use.trend = FALSE,
+      use.arma.errors = FALSE,
+      use.parallel = FALSE
+    )
+  }
+  fits <- lapply(list(c(6, 4), c(4, 6)), fit)
+  fields <- c("seasonal.periods", "k.vector", "AIC")
+
+  expect_equal(fits[[1]][fields], fits[[2]][fields])
+  expect_equal(fits[[1]]$k.vector, c(1, 1))
+})
+
+test_that("tbats() errors when model is not a tbats or bats object", {
+  expect_snapshot(error = TRUE, {
+    tbats(USAccDeaths, model = ses(USAccDeaths))
+  })
+})
+
+test_that("tbats() errors when refitting a model without parameters", {
+  expect_snapshot(error = TRUE, {
+    tbats(USAccDeaths, model = tbats(ts(rep(5, 30))))
+    tbats(USAccDeaths, model = structure(list(), class = c("tbats", "bats")))
+  })
+})
+
+test_that("tbats() refit keeps the bias adjustment of the model", {
+  fit <- tbats(
+    AirPassengers,
+    use.box.cox = TRUE,
+    use.trend = FALSE,
+    use.arma.errors = FALSE,
+    use.parallel = FALSE,
+    biasadj = TRUE
+  )
+  expect_equal(fitted(tbats(AirPassengers, model = fit)), fitted(fit))
+  refit <- tbats(AirPassengers, model = fit, biasadj = FALSE)
+  expect_identical(attr(refit$lambda, "biasadj"), FALSE)
+  expect_lt(max(fitted(refit) - fitted(fit)), 0)
+})
+
+test_that("tbats() seed states have no lambda attribute", {
+  fit <- tbats(
+    USAccDeaths,
+    use.box.cox = TRUE,
+    use.trend = FALSE,
+    use.arma.errors = FALSE,
+    use.parallel = FALSE
+  )
+  expect_s3_class(fit, "tbats")
+  expect_null(attr(fit$seed.states, "lambda"))
+})
+
+test_that("tbats() works when only use.damped.trend is set", {
+  fit <- tbats(UKgas, use.damped.trend = TRUE, use.parallel = FALSE)
+  expect_s3_class(fit, "tbats")
+})
+
+test_that("tbats() searches below and above six harmonics for long periods", {
+  fit <- function(y) {
+    tbats(
+      y,
+      use.box.cox = FALSE,
+      use.trend = FALSE,
+      use.arma.errors = FALSE,
+      use.parallel = FALSE
+    )
+  }
+  set.seed(42)
+  idx <- 1:360
+  y <- 100 + 10 * sin(2 * pi * idx / 24) + 4 * cos(2 * pi * 3 * idx / 24)
+  down <- fit(ts(y + rnorm(360, sd = 0.5), frequency = 24))
+  expect_gte(down$k.vector, 3)
+  expect_lt(down$k.vector, 6)
+
+  idx <- 1:260
+  y <- 10 + sin(2 * pi * idx / 52) + 0.5 * sin(2 * pi * 8 * idx / 52)
+  up <- fit(ts(y + rnorm(260, sd = 0.1), frequency = 52))
+  expect_gte(up$k.vector, 8)
+})
+
+test_that("tbats() selects the same model in parallel", {
+  skip_on_cran()
+  skip_on_ci()
+  set.seed(42)
+  idx <- 1:360
+  y <- 100 + 10 * sin(2 * pi * idx / 24) + 4 * cos(2 * pi * 3 * idx / 24)
+  y <- ts(y + rnorm(360), frequency = 24)
+  fields <- c("k.vector", "AIC")
+  expect_equal(
+    tbats(y, use.arma.errors = FALSE, use.parallel = TRUE, num.cores = 2)[
+      fields
+    ],
+    tbats(y, use.arma.errors = FALSE, use.parallel = FALSE)[fields]
+  )
+})
+
+test_that("tbats() works in parallel with a single model combination", {
+  skip_on_cran()
+  skip_on_ci()
+  fit <- tbats(
+    USAccDeaths,
+    use.box.cox = FALSE,
+    use.damped.trend = TRUE,
+    use.arma.errors = FALSE,
+    use.parallel = TRUE,
+    num.cores = 2
+  )
+  expect_null(fit$lambda)
+  expect_gt(fit$damping.parameter, 0)
+  expect_equal(fit$seasonal.periods, 12)
+})

@@ -25,7 +25,7 @@
 \arguments{
 \item{x}{Object of class \dQuote{Arima} or \dQuote{ar}.}
 
-\item{type}{Determines if both AR and MA roots are plotted, of if just one
+\item{type}{Determines if both AR and MA roots are plotted, or if just one
 set is plotted.}
 
 \item{main}{Main title. Default is "Inverse AR roots" or "Inverse MA roots".}
@@ -50,7 +50,6 @@ roots outside the unit circle are shown in red.
 \code{autoplot} will produce an equivalent plot as a ggplot object.
 }
 \examples{
-
 library(ggplot2)
 
 fit <- Arima(WWWusage, order = c(3, 1, 0))

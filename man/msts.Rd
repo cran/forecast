@@ -4,7 +4,7 @@
 \alias{msts}
 \alias{print.msts}
 \alias{window.msts}
-\alias{`[.msts`}
+\alias{[.msts}
 \title{Multi-Seasonal Time Series}
 \usage{
 msts(data, seasonal.periods, ts.frequency = floor(max(seasonal.periods)), ...)
@@ -32,13 +32,11 @@ msts is an S3 class for multi seasonal time series objects, intended to be
 used for models that support multiple seasonal periods. The msts class
 inherits from the ts class and has an additional "msts" attribute which
 contains the vector of seasonal periods. All methods that work on a ts
-class, should also work on a msts class.
+class should also work on an msts class.
 }
 \examples{
-
 x <- msts(taylor, seasonal.periods = c(2 * 24, 2 * 24 * 7, 2 * 24 * 365), start = 2000 + 22 / 52)
 y <- msts(USAccDeaths, seasonal.periods = 12, start = 1949)
-
 }
 \author{
 Slava Razbash and Rob J Hyndman

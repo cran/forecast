@@ -3,7 +3,7 @@
 
 using namespace Rcpp;
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 List makeBATSWMatrix(const Nullable<double> &smallPhi,
                      const Nullable<IntegerVector> &sPeriods,
                      const Nullable<NumericVector> &arCoefs,
@@ -66,13 +66,10 @@ List makeBATSWMatrix(const Nullable<double> &smallPhi,
     }
   }
 
-  return List::create(
-    Named("w") = wTranspose.t(),
-    Named("w.transpose") = wTranspose
-  );
+  return List::create(Named("w.transpose") = wTranspose);
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 List makeBATSGMatrix(double alpha,
                      const Nullable<double> &beta,
                      const Nullable<NumericVector> &gammaVector,
@@ -133,14 +130,12 @@ List makeBATSGMatrix(double alpha,
     const arma::mat gammaBold = gTranspose.cols(1 + adjustBeta, adjustBeta + gammaLength);
     return List::create(
       Named("g") = g,
-      Named("g.transpose") = gTranspose,
       Named("gamma.bold.matrix") = gammaBold
     );
   }
 
   return List::create(
     Named("g") = g,
-    Named("g.transpose") = gTranspose,
     Named("gamma.bold.matrix") = R_NilValue
   );
 }

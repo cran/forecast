@@ -23,10 +23,8 @@
 #' @seealso [tsoutliers()]
 #' @keywords ts
 #' @examples
-#'
 #' data(gold)
 #' plot(na.interp(gold))
-#'
 #' @export
 na.interp <- function(
   x,
@@ -35,7 +33,7 @@ na.interp <- function(
 ) {
   missng <- is.na(x)
   # Do nothing if no missing values
-  if (sum(missng) == 0L) {
+  if (!any(missng)) {
     return(x)
   }
 
@@ -51,7 +49,7 @@ na.interp <- function(
     if (NCOL(x) == 1) {
       x <- x[, 1]
     } else {
-      stop("The time series is not univariate.")
+      stop("`x` must be a univariate time series.")
     }
   }
 
@@ -127,7 +125,7 @@ na.interp <- function(
 #'
 #' Uses supsmu for non-seasonal series and a robust STL decomposition for
 #' seasonal series. To estimate missing values and outlier replacements,
-#' linear interpolation is used on the (possibly seasonally adjusted) series
+#' linear interpolation is used on the (possibly seasonally adjusted) series.
 #'
 #' @param x Time series.
 #' @param replace.missing If `TRUE`, it not only replaces outliers, but
@@ -140,9 +138,7 @@ na.interp <- function(
 #' @seealso [na.interp()], [tsoutliers()], [stats::supsmu()]
 #' @keywords ts
 #' @examples
-#'
 #' cleangold <- tsclean(gold)
-#'
 #' @export
 tsclean <- function(x, replace.missing = TRUE, iterate = 2, lambda = NULL) {
   outliers <- tsoutliers(x, iterate = iterate, lambda = lambda)
@@ -171,10 +167,8 @@ tsclean <- function(x, replace.missing = TRUE, iterate = 2, lambda = NULL) {
 #' @references Hyndman (2021) "Detecting time series outliers" \url{https://robjhyndman.com/hyndsight/tsoutliers/}.
 #' @keywords ts
 #' @examples
-#'
 #' data(gold)
 #' tsoutliers(gold)
-#'
 #' @export
 tsoutliers <- function(x, iterate = 2, lambda = NULL) {
   n <- length(x)
@@ -228,8 +222,8 @@ tsoutliers <- function(x, iterate = 2, lambda = NULL) {
   limits <- resid.q + 3 * iqr * c(-1, 1)
 
   # Find residuals outside limits
-  if ((limits[2] - limits[1]) > 1e-14) {
-    outliers <- which((resid < limits[1]) | (resid > limits[2]))
+  if (limits[2] - limits[1] > 1e-14) {
+    outliers <- which(resid < limits[1] | resid > limits[2])
   } else {
     outliers <- numeric(0)
   }

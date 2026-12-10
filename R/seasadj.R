@@ -16,7 +16,6 @@
 #' @examples
 #' plot(AirPassengers)
 #' lines(seasadj(decompose(AirPassengers, "multiplicative")), col = 4)
-#'
 #' @export
 seasadj <- function(object, ...) UseMethod("seasadj")
 
@@ -46,13 +45,6 @@ seasadj.decomposed.ts <- function(object, ...) {
 #' @export
 seasadj.tbats <- function(object, ...) {
   object$y - seasonal(object)
-  # comp <- tbats.components(object)
-  # scols <- grep("season",colnames(comp))
-  # sa <- comp[,"observed"] - rowSums(comp[,scols,drop=FALSE])
-  # # Back transform if necessary
-  # if (!is.null(object$lambda))
-  #   sa <- InvBoxCox(sa, object$lambda)
-  # return(sa)
 }
 
 #' @rdname seasadj

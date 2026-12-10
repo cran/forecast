@@ -6,7 +6,12 @@ test_that("Tests for seasonplot()", {
   seasonplot(wineind)
   seasonplot(wineind, year.labels = TRUE)
   seasonplot(wineind, year.labels.left = TRUE)
-  # seasonplot(taylor)
+  seasonplot(taylor)
+})
+
+test_that("seasonplot() errors for non-seasonal data", {
+  expect_snapshot(seasonplot(airmiles), error = TRUE)
+  expect_snapshot(seasonplot(AirPassengers, s = 1), error = TRUE)
 })
 
 test_that("Tests for tsdisplay()", {

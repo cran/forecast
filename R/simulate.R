@@ -53,16 +53,8 @@ simulate.ets <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- get(".Random.seed", envir = .GlobalEnv)
-    } else {
-      R.seed <- get(".Random.seed", envir = .GlobalEnv)
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -83,7 +75,7 @@ simulate.ets <- function(
     initstate <- object$states[length(object$x) + 1, ]
   } else {
     # choose a random starting point
-    initstate <- object$states[sample(seq_along(object$x), 1), ]
+    initstate <- object$states[sample.int(length(object$x), 1), ]
   }
 
   if (bootstrap) {
@@ -94,7 +86,7 @@ simulate.ets <- function(
   } else if (length(innov) == nsim) {
     e <- innov
   } else {
-    stop("Length of innov must be equal to nsim")
+    stop("`innov` must have length `nsim`.")
   }
   if (object$components[1] == "M") {
     e <- pmax(-1, e)
@@ -122,7 +114,7 @@ simulate.ets <- function(
     }
   )
   if (is.na(tmp[1])) {
-    stop("Problem with multiplicative damped trend")
+    stop("Simulation failed for the multiplicative damped trend.")
   }
   if (!is.null(object$lambda)) {
     tmp <- InvBoxCox(tmp, object$lambda)
@@ -159,10 +151,10 @@ myarima.sim <- function(model, n, x, e, ...) {
     data <- ts(data, frequency = 1, start = 1)
   }
   if (!is.list(model)) {
-    stop("'model' must be list")
+    stop("`model` must be a list.")
   }
   if (n <= 0L) {
-    stop("'n' must be strictly positive")
+    stop("`nsim` must be positive.")
   }
   p <- length(model$ar)
   q <- length(model$ma)
@@ -171,23 +163,23 @@ myarima.sim <- function(model, n, x, e, ...) {
   m <- model$seasonal.period
   if (!is.null(ord <- model$order)) {
     if (length(ord) != 3L) {
-      stop("'model$order' must be of length 3")
+      stop("`model$order` must be of length 3.")
     }
     if (p != ord[1L]) {
-      stop("inconsistent specification of 'ar' order")
+      stop("Inconsistent specification of `ar` order.")
     }
     if (q != ord[3L]) {
-      stop("inconsistent specification of 'ma' order")
+      stop("Inconsistent specification of `ma` order.")
     }
     d <- ord[2L]
     if (d != round(d) || d < 0) {
-      stop("number of differences must be a positive integer")
+      stop("Number of differences must be a non-negative integer.")
     }
   }
   if (p) {
     minroots <- min(Mod(polyroot(c(1, -model$ar))))
     if (minroots <= 1) {
-      stop("'ar' part of model is not stationary")
+      stop("`ar` part of model is not stationary.")
     }
   }
   if (length(model$ma)) {
@@ -198,13 +190,13 @@ myarima.sim <- function(model, n, x, e, ...) {
   ## AR "filtering"
   len.ar <- length(model$ar)
 
-  if (length(model$ar) && (len.ar <= length(data))) {
-    if ((D != 0) && (d != 0)) {
+  if (length(model$ar) && len.ar <= length(data)) {
+    if (D != 0 && d != 0) {
       diff.data <- diff(data, lag = 1, differences = d)
       diff.data <- diff(diff.data, lag = m, differences = D)
-    } else if ((D != 0) && (d == 0)) {
+    } else if (D != 0 && d == 0) {
       diff.data <- diff(data, lag = model$seasonal.period, differences = D)
-    } else if ((D == 0) && (d != 0)) {
+    } else if (D == 0 && d != 0) {
       diff.data <- diff(data, lag = 1, differences = d)
     } else {
       diff.data <- data
@@ -213,12 +205,11 @@ myarima.sim <- function(model, n, x, e, ...) {
     x.new.innovations <- x[(length(start.innov) + 1):length(x)]
     x.with.data <- c(diff.data, x.new.innovations)
 
+    ar.coefficients <- rev(model$ar)
+    keep <- abs(ar.coefficients) > .Machine$double.eps
     for (i in (length(diff.data) + 1):length(x.with.data)) {
       lagged.x.values <- x.with.data[(i - len.ar):(i - 1)]
-      ar.coefficients <- rev(model$ar)
-      sum.multiplied.x <- sum((lagged.x.values * ar.coefficients)[
-        abs(ar.coefficients) > .Machine$double.eps
-      ])
+      sum.multiplied.x <- sum(lagged.x.values[keep] * ar.coefficients[keep])
       x.with.data[i] <- x.with.data[i] + sum.multiplied.x
     }
 
@@ -230,7 +221,7 @@ myarima.sim <- function(model, n, x, e, ...) {
     # AR filtering for all other cases where AR is used.
     x <- stats::filter(x, model$ar, method = "recursive")
   }
-  if ((d == 0) && (D == 0) && !flag.noadjust) {
+  if (d == 0 && D == 0 && !flag.noadjust) {
     # Adjust to ensure end matches approximately
     # Last 20 diffs
     if (n.start >= 20) {
@@ -247,26 +238,24 @@ myarima.sim <- function(model, n, x, e, ...) {
     }
     x <- x + xdiff
   }
-  if ((n.start > 0) && !flag.noadjust) {
+  if (n.start > 0 && !flag.noadjust) {
     x <- x[-(1:n.start)]
   }
 
   ######## Undo all differences
 
-  if ((D > 0) && (d == 0)) {
+  if (D > 0 && d == 0) {
     # Seasonal undifferencing, if there is no regular differencing
     i <- length(data) - D * m + 1
     seasonal.xi <- data[i:length(data)]
     length.s.xi <- length(seasonal.xi)
-    x <- diffinv(x, lag = m, differences = D, xi = seasonal.xi)[
-      -(1:length.s.xi)
-    ]
-  } else if ((d > 0) && (D == 0)) {
+    x <- diffinv(x, lag = m, differences = D, xi = seasonal.xi)
+    x <- x[-seq_len(length.s.xi)]
+  } else if (d > 0 && D == 0) {
     # Regular undifferencing, if there is no seasonal differencing
-    x <- diffinv(x, differences = d, xi = data[length(data) - (d:1) + 1])[
-      -(1:d)
-    ]
-  } else if ((d > 0) && (D > 0)) {
+    x <- diffinv(x, differences = d, xi = data[length(data) - (d:1) + 1])
+    x <- x[-seq_len(d)]
+  } else if (d > 0 && D > 0) {
     # Undifferencing for where the differencing is both Seasonal and Non-Seasonal
     # Regular first
     delta.four <- diff(data, lag = m, differences = D)
@@ -275,14 +264,14 @@ myarima.sim <- function(model, n, x, e, ...) {
       x,
       differences = d,
       xi = regular.xi[length(regular.xi) - (d:1) + 1]
-    )[-(1:d)]
+    )[-seq_len(d)]
 
     # Then seasonal
     i <- length(data) - D * m + 1
     seasonal.xi <- data[i:length(data)]
     length.s.xi <- length(seasonal.xi)
     x <- diffinv(x, lag = m, differences = D, xi = seasonal.xi)
-    x <- x[-(1:length.s.xi)]
+    x <- x[-seq_len(length.s.xi)]
   }
 
   x <- ts(
@@ -308,9 +297,9 @@ simulate.Arima <- function(
 ) {
   # Error check:
   if (object$arma[7] < 0) {
-    stop("Value for seasonal difference is < 0. Must be >= 0")
-  } else if ((sum(object$arma[c(3, 4, 7)]) > 0) && (object$arma[5] < 2)) {
-    stop("Invalid value for seasonal period")
+    stop("Seasonal difference must be non-negative.")
+  } else if (sum(object$arma[c(3, 4, 7)]) > 0 && object$arma[5] < 2) {
+    stop("Invalid value for seasonal period.")
   }
 
   # Check if data is included
@@ -338,7 +327,7 @@ simulate.Arima <- function(
     nsim <- nrow(xreg)
   }
   use.drift <- "drift" %in% names(object$coef)
-  usexreg <- (!is.null(xreg) | use.drift | !is.null(object$xreg))
+  use.xreg <- !is.null(xreg) || use.drift || !is.null(object$xreg)
   xm <- oldxm <- 0
   if (use.drift) {
     # Remove existing drift column
@@ -348,48 +337,43 @@ simulate.Arima <- function(
       xreg <- xreg[, colnames(xreg) != "drift", drop = FALSE]
     }
     # Create new drift column
-    xreg <- cbind(drift = as.matrix(seq(nsim) + n * future), xreg)
+    xreg <- cbind(drift = as.matrix(seq_len(nsim) + n * future), xreg)
   }
   # Check xreg has the correct dimensions
-  if (usexreg) {
+  if (use.xreg) {
     if (is.null(xreg)) {
-      stop("xreg argument missing")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     } else if (is.null(object$xreg)) {
-      stop("xreg not required")
+      stop(
+        "`xreg` must not be supplied as the model was fitted without external regressors."
+      )
     } else if (NCOL(xreg) != NCOL(object$xreg)) {
-      stop("xreg has incorrect dimension.")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
   }
 
-  ######## Random Seed Code
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- .Random.seed
-    } else {
-      R.seed <- .Random.seed
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
   }
-  ######## End Random seed code
 
   # Check for seasonal ARMA components and set flag accordingly. This will be used later in myarima.sim()
   flag.s.arma <- (sum(object$arma[c(3, 4)]) > 0)
   # Check for Seasonality in ARIMA model
   if (sum(object$arma[c(3, 4, 7)]) > 0) {
-    # return(simulateSeasonalArima(object, nsim=nsim, seed=seed, xreg=xreg, future=future, bootstrap=bootstrap, ...))
-    if (sum(object$model$phi) == 0) {
+    if (all(object$model$phi == 0)) {
       ar <- NULL
     } else {
       ar <- as.double(object$model$phi)
     }
-    if (sum(object$model$theta) == 0) {
+    if (all(object$model$theta == 0)) {
       ma <- NULL
     } else {
       ma <- as.double(object$model$theta)
@@ -432,9 +416,9 @@ simulate.Arima <- function(
       ma <- NULL
     }
     if (object$arma[2] != length(ma)) {
-      stop("MA length wrong")
+      stop("Wrong number of MA coefficients.")
     } else if (object$arma[1] != length(ar)) {
-      stop("AR length wrong")
+      stop("Wrong number of AR coefficients.")
     }
 
     if (future) {
@@ -470,7 +454,7 @@ simulate.Arima <- function(
   } else if (length(innov) == nsim) {
     e <- innov
   } else {
-    stop("Length of innov must be equal to nsim")
+    stop("`innov` must have length `nsim`.")
   }
 
   narma <- sum(object$arma[1L:4L])
@@ -502,9 +486,8 @@ simulate.Arima <- function(
     if (flag.seasonal.diff) {
       zeros <- object$arma[5] * object$arma[7]
       sim <- arima.sim(model, nsim, innov = e)
-      sim <- diffinv(sim, lag = object$arma[5], differences = object$arma[7])[
-        -(1:zeros)
-      ]
+      sim <- diffinv(sim, lag = object$arma[5], differences = object$arma[7])
+      sim <- sim[-seq_len(zeros)]
       sim <- tail(sim, nsim) + xm
     } else {
       sim <- tail(arima.sim(model, nsim, innov = e), nsim) + xm
@@ -539,16 +522,8 @@ simulate.ar <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- .Random.seed
-    } else {
-      R.seed <- .Random.seed
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -558,11 +533,10 @@ simulate.ar <- function(
   if (is.null(object$x)) {
     future <- FALSE
     x.mean <- 0
-    if (is.null(nsim)) {
-      nsim <- 100
-    }
+    nsim <- nsim %||% 100
   } else {
-    x.mean <- object$x.mean
+    x.intercept <- object$x.intercept %||% 0
+    x.mean <- object$x.mean + x.intercept / (1 - sum(object$ar))
     object$x <- object$x - x.mean
   }
   if (future) {
@@ -589,7 +563,7 @@ simulate.ar <- function(
   } else if (length(innov) == nsim) {
     e <- innov
   } else {
-    stop("Length of innov must be equal to nsim")
+    stop("`innov` must have length `nsim`.")
   }
   if (future) {
     return(myarima.sim(model, nsim, x = object$x, e = e) + x.mean)
@@ -611,16 +585,8 @@ simulate.rw_model <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- .Random.seed
-    } else {
-      R.seed <- .Random.seed
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -663,8 +629,7 @@ simulate.rw_model <- function(
   if (any(na_pos <- is.na(start))) {
     if (!is.null(innov)) {
       warning(
-        "Missing values encountered at simulation starting values,
-              simulating starting values from closest observed value."
+        "Missing values encountered at simulation starting values, simulating starting values from closest observed value."
       )
     }
     lag_grp <- rep_len(seq_len(object$par$lag), length(x))
@@ -683,7 +648,8 @@ simulate.rw_model <- function(
 
   # Construct simulated ts
   simdrift <- object$par$drift + rnorm(1, 0, object$par$drift.se)
-  sim <- rep_len(start, nsim) + seq_len(nsim) * simdrift + cumulative_e
+  steps <- ceiling(seq_len(nsim) / object$par$lag)
+  sim <- rep_len(start, nsim) + steps * simdrift + cumulative_e
   if (!is.null(lambda)) {
     sim <- InvBoxCox(sim, lambda)
   }
@@ -713,9 +679,7 @@ simulate.fracdiff <- function(
   }
   if (is.null(x)) {
     future <- FALSE
-    if (is.null(nsim)) {
-      nsim <- 100
-    }
+    nsim <- nsim %||% 100
     x <- 0
   }
 
@@ -772,16 +736,8 @@ simulate.nnetar <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- get(".Random.seed", envir = .GlobalEnv)
-    } else {
-      R.seed <- get(".Random.seed", envir = .GlobalEnv)
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -791,7 +747,7 @@ simulate.nnetar <- function(
   }
   ## only future currently implemented
   if (!future) {
-    warning("simulate.nnetar() currently only supports future=TRUE")
+    warning("`simulate.nnetar()` currently only supports `future = TRUE`.")
   }
   ## set simulation innovations
   if (bootstrap) {
@@ -818,7 +774,7 @@ simulate.nnetar <- function(
     ## to pass innov=0 so simulation equals mean forecast
     e <- rep(innov, nsim)
   } else {
-    stop("Length of innov must be equal to nsim")
+    stop("`innov` must have length `nsim`.")
   }
   ##
   tspx <- tsp(object$x)
@@ -826,20 +782,24 @@ simulate.nnetar <- function(
   if (is.null(object$xreg)) {
     if (!is.null(xreg)) {
       warning(
-        "External regressors were not used in fitted model, xreg will be ignored"
+        "`xreg` is ignored as the model was fitted without external regressors."
       )
     }
     xreg <- NULL
   } else {
     if (is.null(xreg)) {
-      stop("No external regressors provided")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     }
     xreg <- as.matrix(xreg)
     if (NCOL(xreg) != NCOL(object$xreg)) {
-      stop("Number of external regressors does not match fitted model")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
     if (NROW(xreg) != nsim) {
-      stop("Number of rows in xreg does not match nsim")
+      stop("`xreg` must have `nsim` rows.")
     }
   }
   xx <- object$x
@@ -868,10 +828,11 @@ simulate.nnetar <- function(
     newdata <- c(flag[lags], xreg[i, ])
     if (anyNA(newdata)) {
       stop(
-        "I can't simulate when there are missing values near the end of the series."
+        "Can't simulate when there are missing values near the end of the series."
       )
     }
-    path[i] <- mean(vapply(object$model, predict, numeric(1), newdata = newdata)) + e[i]
+    pred <- vapply(object$model, predict, numeric(1), newdata = newdata)
+    path[i] <- mean(pred) + e[i]
     flag <- c(path[i], flag[-maxlag])
   }
   ## Re-scale simulated points
@@ -901,16 +862,8 @@ simulate.modelAR <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- get(".Random.seed", envir = .GlobalEnv)
-    } else {
-      R.seed <- get(".Random.seed", envir = .GlobalEnv)
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -920,7 +873,7 @@ simulate.modelAR <- function(
   }
   ## only future currently implemented
   if (!future) {
-    warning("simulate.modelAR() currently only supports future=TRUE")
+    warning("`simulate.modelAR()` currently only supports `future = TRUE`.")
   }
   ## set simulation innovations
   if (bootstrap) {
@@ -947,7 +900,7 @@ simulate.modelAR <- function(
     ## to pass innov=0 so simulation equals mean forecast
     e <- rep(innov, nsim)
   } else {
-    stop("Length of innov must be equal to nsim")
+    stop("`innov` must have length `nsim`.")
   }
   ##
   tspx <- tsp(object$x)
@@ -955,20 +908,24 @@ simulate.modelAR <- function(
   if (is.null(object$xreg)) {
     if (!is.null(xreg)) {
       warning(
-        "External regressors were not used in fitted model, xreg will be ignored"
+        "`xreg` is ignored as the model was fitted without external regressors."
       )
     }
     xreg <- NULL
   } else {
     if (is.null(xreg)) {
-      stop("No external regressors provided")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     }
     xreg <- as.matrix(xreg)
     if (NCOL(xreg) != NCOL(object$xreg)) {
-      stop("Number of external regressors does not match fitted model")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
     if (NROW(xreg) != nsim) {
-      stop("Number of rows in xreg does not match nsim")
+      stop("`xreg` must have `nsim` rows.")
     }
   }
   xx <- object$x
@@ -997,7 +954,7 @@ simulate.modelAR <- function(
     newdata <- c(flag[lags], xreg[i, ])
     if (anyNA(newdata)) {
       stop(
-        "I can't simulate when there are missing values near the end of the series."
+        "Can't simulate when there are missing values near the end of the series."
       )
     }
     path[i] <- object$predict.FUN(object$model, newdata) + e[i]

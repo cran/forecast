@@ -1,22 +1,15 @@
-toMat <- function(x) {
-  if (NCOL(x) > 1 && !is.matrix(x)) {
-    x <- matrix(x, ncol = NCOL(x))
-  }
-  x
-}
-
 # Converts arguments into data.frame, whilst retaining mts/ts/matrix properties
-datamat <- function(..., flatten = TRUE, functions = TRUE) {
+datamat <- function(..., flatten = TRUE) {
   vars <- list(...)
   if (length(vars) == 0) {
     return(data.frame())
   }
+  argnames <- as.character(substitute(list(...))[-1])
   if (!is.null(names(vars))) {
-    names(vars)[!nzchar(names(vars))] <- as.character(substitute(list(...))[
-      -1
-    ])[!nzchar(names(vars))]
+    unnamed <- !nzchar(names(vars))
+    names(vars)[unnamed] <- argnames[unnamed]
   } else {
-    names(vars) <- as.character(substitute(list(...))[-1])
+    names(vars) <- argnames
   }
   if (flatten) {
     i <- 1
@@ -36,22 +29,13 @@ datamat <- function(..., flatten = TRUE, functions = TRUE) {
     }
   }
   class(vars) <- "data.frame"
-  row.names(vars) <- 1:max(vapply(vars, NROW, integer(1)))
-  #   if(is.ts(vars[,1])){
-  #     if(NCOL(vars)>1){
-  #       class(vars) <- c(class(vars),"mts")
-  #     }
-  #     class(vars) <- c(class(vars),"ts")
-  #     tspx <- unique(sapply(vars,tsp), MARGIN = 2)
-  #     if(length(tspx)==3){
-  #       attr(vars, "tsp") <- tspx
-  #     }
-  #   }
+  row.names(vars) <- seq_len(max(vapply(vars, NROW, integer(1))))
   vars
 }
 
 recoverTSP <- function(times.x) {
-  freq <- sort(unique(round(times.x %% 1, digits = 6))) # The subset cannot increase frequency
-  freq <- length(freq)
-  c(min(times.x), min(times.x) + (length(times.x) - 1) / freq, freq)
+  # The subset cannot increase frequency
+  freq <- length(unique(round(times.x %% 1, digits = 6)))
+  start <- min(times.x)
+  c(start, start + (length(times.x) - 1) / freq, freq)
 }

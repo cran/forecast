@@ -72,7 +72,6 @@
 #' [croston()], [ses()], [holt()], [hw()].
 #' @keywords ts
 #' @examples
-#'
 #' WWWusage |> forecast() |> plot()
 #' fit <- ets(window(WWWusage, end = 60))
 #' fc <- forecast(WWWusage, model = fit)
@@ -90,6 +89,7 @@ forecast.ts <- function(
   model = NULL,
   ...
 ) {
+  seriesname <- deparse1(substitute(object))
   n <- length(object)
   if (find.frequency) {
     object <- ts(object, frequency = findfrequency(object))
@@ -116,7 +116,9 @@ forecast.ts <- function(
     } else if (inherits(model, "nnetar")) {
       fit <- nnetar(object, model = model, ...)
     } else {
-      stop("Unknown model class")
+      stop(
+        "`model` must be an `ets`, `Arima`, `bats`, `tbats` or `nnetar` object."
+      )
     }
     return(forecast(fit, h = h, level = level, fan = fan))
   }
@@ -172,12 +174,11 @@ forecast.ts <- function(
       ...
     )
   }
-  out$series <- deparse1(substitute(object))
+  out$series <- seriesname
   out
 }
 
 #' @rdname forecast.ts
-#' @method forecast default
 #' @export
 forecast.default <- function(object, ...) forecast.ts(object, ...)
 
@@ -185,6 +186,7 @@ forecast.default <- function(object, ...) forecast.ts(object, ...)
 #' @export
 print.forecast <- function(x, ...) {
   print(as.data.frame(x))
+  invisible(x)
 }
 
 #' @export
@@ -195,9 +197,8 @@ summary.forecast <- function(object, ...) {
 
 #' @export
 print.summary.forecast <- function(x, ...) {
-  cat(paste("\nForecast method:", x$method))
-  #    cat(paste("\n\nCall:\n",deparse(x$call)))
-  cat(paste("\n\nModel Information:\n"))
+  cat("\nForecast method:", x$method)
+  cat("\n\nModel Information:\n")
   print(x$model)
   cat("\nError measures:\n")
   print(accuracy(x))
@@ -225,10 +226,10 @@ plotlmforecast <- function(
   xlab,
   ...
 ) {
-  xvar <- attr(terms(object$model), "term.labels")
+  xvar <- labels(terms(object$model))
   if (length(xvar) > 1) {
     stop(
-      "Forecast plot for regression models only available for a single predictor"
+      "Forecast plots for regression models are only available for a single predictor."
     )
   } else if (ncol(object$newdata) == 1) {
     # Make sure column has correct name
@@ -261,7 +262,6 @@ plotlmforecast <- function(
     nint <- length(object$level)
     idx <- rev(order(object$level))
     if (is.null(shadecols)) {
-      # require(colorspace)
       if (min(object$level) < 50) {
         # Using very small confidence levels.
         shadecols <- rev(colorspace::sequential_hcl(100)[object$level])
@@ -273,9 +273,8 @@ plotlmforecast <- function(
     if (length(shadecols) == 1) {
       if (shadecols == "oldstyle") {
         # Default behaviour up to v3.25.
-        shadecols <- heat.colors(nint + 2)[
-          switch(1 + (nint > 1), 2, nint:1) + 1
-        ]
+        shade <- if (nint > 1) nint:1 else 2
+        shadecols <- heat.colors(nint + 2)[shade + 1]
       }
     }
 
@@ -309,7 +308,6 @@ plotlmforecast <- function(
 #'
 #' `autoplot` will produce a ggplot object.
 #'
-#' plot.splineforecast autoplot.splineforecast
 #' @param x Forecast object produced by [forecast()].
 #' @param object Forecast object produced by [forecast()]. Used for
 #' ggplot graphics (S3 method consistency).
@@ -362,7 +360,6 @@ plotlmforecast <- function(
 #' fit <- tslm(wineind ~ fourier(wineind, 4))
 #' fcast <- forecast(fit, newdata = data.frame(fourier(wineind, 4, 20)))
 #' autoplot(fcast)
-#'
 #' @export
 plot.forecast <- function(
   x,
@@ -400,9 +397,7 @@ plot.forecast <- function(
   if (!shaded) {
     shadebars <- FALSE
   }
-  if (is.null(main)) {
-    main <- paste0("Forecasts from ", x$method)
-  }
+  main <- main %||% paste0("Forecasts from ", x$method)
   if (PI) {
     x$upper <- as.matrix(x$upper)
     x$lower <- as.matrix(x$lower)
@@ -446,7 +441,7 @@ plot.forecast <- function(
 
   # Check if all historical values are missing
   if (n > 0) {
-    if (sum(is.na(xx)) == length(xx)) {
+    if (all(is.na(xx))) {
       n <- 0
     }
   }
@@ -454,7 +449,7 @@ plot.forecast <- function(
     xx <- as.ts(xx)
     freq <- frequency(xx)
     nx <- max(which(!is.na(xx)))
-    xxx <- xx[1:nx]
+    xxx <- xx[seq_len(nx)]
     include <- min(include, nx)
 
     if (!showgap) {
@@ -471,7 +466,7 @@ plot.forecast <- function(
 
     if (!showgap) {
       warning(
-        "Removing the gap requires historical data, provide this via model$x. Defaulting showgap to TRUE."
+        "Removing the gap requires historical data, provide this via `model$x`. Defaulting to `showgap = TRUE`."
       )
     }
   }
@@ -479,7 +474,7 @@ plot.forecast <- function(
   pred.mean <- x$mean
 
   if (is.null(ylim)) {
-    ylim <- range(c(xx[(n - include + 1):n], pred.mean), na.rm = TRUE)
+    ylim <- range(xx[(n - include + 1):n], pred.mean, na.rm = TRUE)
     if (PI) {
       ylim <- range(ylim, x$lower, x$upper, na.rm = TRUE)
     }
@@ -492,7 +487,7 @@ plot.forecast <- function(
   }
   plot(
     ts(
-      c(xxx[(nx - include + 1):nx], rep(NA, npred)),
+      c(xxx[(nx - include + 1):nx], rep(NA_real_, npred)),
       end = tsp(xx)[2] + (nx - n) / freq + npred / freq,
       frequency = freq
     ),
@@ -513,7 +508,6 @@ plot.forecast <- function(
     idx <- rev(order(x$level))
     nint <- length(x$level)
     if (is.null(shadecols)) {
-      # require(colorspace)
       if (min(x$level) < 50) {
         # Using very small confidence levels.
         shadecols <- rev(colorspace::sequential_hcl(100)[x$level])
@@ -525,9 +519,8 @@ plot.forecast <- function(
     if (length(shadecols) == 1) {
       if (shadecols == "oldstyle") {
         # Default behaviour up to v3.25.
-        shadecols <- heat.colors(nint + 2)[
-          switch(1 + (nint > 1), 2, nint:1) + 1
-        ]
+        shade <- if (nint > 1) nint:1 else 2
+        shadecols <- heat.colors(nint + 2)[shade + 1]
       }
     }
     for (i in seq_len(nint)) {
@@ -594,18 +587,9 @@ hfitted.default <- function(object, h = 1, FUN = NULL, ...) {
   }
   # Attempt to get model function
   if (is.null(FUN)) {
-    FUN <- class(object)
-    for (i in FUN) {
-      if (exists(i)) {
-        if (typeof(eval(parse(text = i)[[1]])) == "closure") {
-          FUN <- i
-          i <- "Y"
-          break
-        }
-      }
-    }
-    if (i != "Y") {
-      stop("Could not find appropriate function to refit, specify FUN=function")
+    FUN <- Find(\(x) typeof(get0(x)) == "closure", class(object))
+    if (is.null(FUN)) {
+      stop("Can't find a function to refit the model, specify it with `FUN`.")
     }
   }
   x <- getResponse(object)
@@ -619,12 +603,12 @@ hfitted.default <- function(object, h = 1, FUN = NULL, ...) {
     refitarg$use.initial.values <- TRUE
   }
   for (i in seq_len(n - h)) {
-    refitarg[[1]] <- ts(x[1:i], start = tspx[1], frequency = tspx[3])
+    refitarg[[1]] <- ts(x[seq_len(i)], start = tspx[1], frequency = tspx[3])
     if (!is.null(object$xreg) && any(colnames(object$xreg) != "drift")) {
       if (any(colnames(object$xreg) == "drift")) {
         idx <- which(colnames(object$xreg) == "drift")
         refitarg$xreg <- ts(
-          object$xreg[1:i, -idx],
+          object$xreg[seq_len(i), -idx],
           start = tspx[1],
           frequency = tspx[3]
         )
@@ -635,7 +619,7 @@ hfitted.default <- function(object, h = 1, FUN = NULL, ...) {
         )
       } else {
         refitarg$xreg <- ts(
-          object$xreg[1:i, ],
+          object$xreg[seq_len(i), ],
           start = tspx[1],
           frequency = tspx[3]
         )
@@ -667,9 +651,9 @@ forecast.forecast <- function(object, ...) {
   # Read level argument
   if ("level" %in% input_names) {
     level <- list(...)[["level"]]
-    if (!identical(level, object$level)) {
+    if (!isTRUE(all.equal(sort(level), sort(object$level)))) {
       stop(
-        "Please set the level argument when the forecasts are first computed"
+        "`level` can't differ from the levels used when the forecasts were first computed."
       )
     }
   }
@@ -678,19 +662,37 @@ forecast.forecast <- function(object, ...) {
     h <- list(...)[["h"]]
     if (h > length(object$mean)) {
       stop(
-        "Please select a longer horizon when the forecasts are first computed"
+        "`h` can't be longer than the horizon used when the forecasts were first computed."
       )
     }
     tspf <- tsp(object$mean)
-    object$mean <- ts(object$mean[1:h], start = tspf[1], frequency = tspf[3])
+    object$mean <- ts(
+      object$mean[seq_len(h)],
+      start = tspf[1],
+      frequency = tspf[3]
+    )
     if (!is.null(object$upper)) {
       object$upper <- ts(
-        object$upper[1:h, , drop = FALSE],
+        object$upper[seq_len(h), , drop = FALSE],
         start = tspf[1],
         frequency = tspf[3]
       )
       object$lower <- ts(
-        object$lower[1:h, , drop = FALSE],
+        object$lower[seq_len(h), , drop = FALSE],
+        start = tspf[1],
+        frequency = tspf[3]
+      )
+    }
+    if (!is.null(object$median)) {
+      object$median <- ts(
+        object$median[seq_len(h)],
+        start = tspf[1],
+        frequency = tspf[3]
+      )
+    }
+    if (!is.null(object$forecasts_boot)) {
+      object$forecasts_boot <- ts(
+        object$forecasts_boot[seq_len(h), , drop = FALSE],
         start = tspf[1],
         frequency = tspf[3]
       )
@@ -730,14 +732,14 @@ as.ts.forecast <- function(x, ...) {
 as.data.frame.mforecast <- function(x, ...) {
   dfs <- lapply(x$forecast, as.data.frame)
   series <- names(dfs)
-  times <- rownames(dfs[[1]])
+  times <- row.names(dfs[[1]])
   h <- NROW(dfs[[1]])
   out <- vector("list", length(dfs))
   for (i in seq_along(out)) {
     out[[i]] <- cbind(Time = times, Series = rep(series[i], h), dfs[[i]])
   }
   out <- do.call(rbind, out)
-  rownames(out) <- NULL
+  row.names(out) <- NULL
   out
 }
 
@@ -749,7 +751,7 @@ as.data.frame.forecast <- function(x, ...) {
   fr.x <- frequency(x$mean)
   if (ists) {
     out <- ts(out)
-    attr(out, "tsp") <- attr(x$mean, "tsp")
+    tsp(out) <- tsp(x$mean)
   }
   names <- "Point Forecast"
   if (!is.null(x$lower) && !is.null(x$upper) && !is.null(x$level)) {
@@ -781,19 +783,18 @@ as.data.frame.forecast <- function(x, ...) {
   calendar <- any(fr.x == c(4, 12)) && length(start(x)) == 2L
   Tsp <- tsp(x)
   if (is.null(Tsp)) {
-    warning("series is corrupt, with no 'tsp' attribute")
+    warning("Series is corrupt, with no `tsp` attribute.")
     print(unclass(x))
     return(invisible(x))
   }
   nn <- 1 + round((Tsp[2L] - Tsp[1L]) * Tsp[3L])
   if (NROW(x) != nn) {
     warning(
-      gettextf(
-        "series is corrupt: length %d with 'tsp' implying %d",
+      sprintf(
+        "Series is corrupt: length %d with `tsp` implying %d.",
         NROW(x),
         nn
       ),
-      domain = NA,
       call. = FALSE
     )
     calendar <- FALSE

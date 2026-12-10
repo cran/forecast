@@ -59,12 +59,11 @@ fcast <- forecast(fit)
 plot(fcast)
 
 \dontrun{
-fit2 <- baggedModel(WWWusage, fn = "auto.arima")
+fit2 <- baggedModel(WWWusage, fn = auto.arima)
 fcast2 <- forecast(fit2)
 plot(fcast2)
 accuracy(fcast2)
 }
-
 }
 \references{
 Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging

@@ -3,7 +3,7 @@
 \name{forecast.theta_model}
 \alias{forecast.theta_model}
 \alias{thetaf}
-\title{Theta method forecasts.}
+\title{Theta method forecasts}
 \usage{
 \method{forecast}{theta_model}(
   object,
@@ -11,7 +11,7 @@
   level = c(80, 95),
   fan = FALSE,
   lambda = object$lambda,
-  biasadj = FALSE,
+  biasadj = attr(lambda, "biasadj"),
   ...
 )
 
@@ -22,6 +22,7 @@ thetaf(
   fan = FALSE,
   lambda = NULL,
   biasadj = FALSE,
+  type = c("multiplicative", "additive"),
   x = y,
   ...
 )
@@ -48,9 +49,11 @@ values, a regular back transformation will result in median forecasts. If
 biasadj is \code{TRUE}, an adjustment will be made to produce mean forecasts
 and fitted values.}
 
-\item{...}{Other arguments passed to \code{forecast.ets}.}
+\item{...}{Other arguments, currently ignored.}
 
 \item{y}{a numeric vector or univariate time series of class \code{ts}}
+
+\item{type}{Type of seasonal decomposition. Either \code{"multiplicative"} (default) or \code{"additive"}.}
 
 \item{x}{Deprecated. Included for backwards compatibility.}
 }

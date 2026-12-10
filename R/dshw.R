@@ -13,14 +13,14 @@
 #' are multiplied together. For example, with a series of half-hourly data, one
 #' would set `period1 = 48` for the daily period and `period2 = 336` for
 #' the weekly period. The smoothing parameter notation used here is different
-#' from that in Taylor (2003); instead it matches that used in Hyndman et al
+#' from that in Taylor (2003); instead it matches that used in Hyndman et al.
 #' (2008) and that used for the [ets()] function.
 #'
 #' @param y Either an [msts()] object with two seasonal periods or a
 #' numeric vector.
 #' @param period1 Period of the shorter seasonal period. Only used if `y`
 #' is not an [msts()] object.
-#' @param period2 Period of the longer seasonal period.  Only used if `y`
+#' @param period2 Period of the longer seasonal period. Only used if `y`
 #' is not an [msts()] object.
 #' @param h Number of periods for forecasting.
 #' @param alpha Smoothing parameter for the level. If `NULL`, the
@@ -39,7 +39,7 @@
 #' @inheritParams forecast.ts
 #' @inheritParams BoxCox
 #' @return An object of class `forecast`.
-#' @inherit forecast.ts format
+#' @inheritSection forecast.ts forecast class
 #' @author Rob J Hyndman
 #' @seealso [stats::HoltWinters()], [ets()].
 #' @references Taylor, J.W. (2003) Short-term electricity demand forecasting
@@ -51,7 +51,6 @@
 #' Springer-Verlag. \url{https://robjhyndman.com/expsmooth/}.
 #' @keywords ts
 #' @examples
-#'
 #' \dontrun{
 #' fcast <- dshw(taylor)
 #' plot(fcast)
@@ -61,7 +60,6 @@
 #' fit <- dshw(x, 20, 5)
 #' plot(fit)
 #' }
-#'
 #' @export
 dshw <- function(
   y,
@@ -74,37 +72,42 @@ dshw <- function(
   omega = NULL,
   phi = NULL,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   armethod = TRUE,
   model = NULL
 ) {
+  if (
+    !is.null(model) &&
+      !(is.forecast(model) && identical(model$method, "DSHW"))
+  ) {
+    stop("`model` must be the output of a previous call to `dshw()`.")
+  }
   if (min(y, na.rm = TRUE) <= 0) {
-    stop("dshw not suitable when data contain zeros or negative numbers")
+    stop("`y` must not contain zeros or negative values.")
   }
   seriesname <- deparse1(substitute(y))
-  if (!is.null(model) && model$method == "DSHW") {
+  if (!is.null(model)) {
     period1 <- model$period1
     period2 <- model$period2
-  } else if (inherits(y, "msts") && (length(attr(y, "msts")) == 2)) {
-    period1 <- as.integer(sort(attr(y, "msts"))[1])
-    period2 <- as.integer(sort(attr(y, "msts"))[2])
+  } else if (inherits(y, "msts") && length(attr(y, "msts")) == 2) {
+    periods <- as.integer(sort(attr(y, "msts")))
+    period1 <- periods[1]
+    period2 <- periods[2]
   } else if (is.null(period1) || is.null(period2)) {
     stop(
-      "Error in dshw(): y must either be an msts object with two seasonal periods OR the seasonal periods should be specified with period1= and period2="
+      "`y` must be an `msts` object with two seasonal periods, or the seasonal periods must be specified with `period1` and `period2`."
     )
-  } else {
-    if (period1 > period2) {
-      tmp <- period2
-      period2 <- period1
-      period1 <- tmp
-    }
+  } else if (period1 > period2) {
+    tmp <- period2
+    period2 <- period1
+    period1 <- tmp
   }
   if (!inherits(y, "msts")) {
     y <- msts(y, c(period1, period2))
   }
 
   if (length(y) < 2 * max(period2)) {
-    stop("Insufficient data to estimate model")
+    stop("Not enough data to fit the model.")
   }
 
   if (!armethod) {
@@ -112,16 +115,17 @@ dshw <- function(
   }
 
   if (period1 < 1 || period1 == period2) {
-    stop("Inappropriate periods")
+    stop("Seasonal periods must be at least 1 and distinct.")
   }
   ratio <- period2 / period1
   if (ratio - trunc(ratio) > 1e-10) {
-    stop("Seasonal periods are not nested")
+    stop("The larger seasonal period must be a multiple of the smaller one.")
   }
 
-  if (!is.null(model)) {
+  if (!is.null(model) && is.null(lambda)) {
     lambda <- model$model$lambda
   }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
 
   if (!is.null(lambda)) {
     origy <- y
@@ -137,7 +141,7 @@ dshw <- function(
     omega <- pars$omega
     phi <- pars$phi
   } else {
-    pars <- rep(NA, 5)
+    pars <- rep(NA_real_, 5)
     if (!is.null(alpha)) {
       pars[1] <- alpha
     }
@@ -156,7 +160,7 @@ dshw <- function(
   }
 
   # Estimate parameters
-  if (sum(is.na(pars)) > 0) {
+  if (anyNA(pars)) {
     pars <- par_dshw(y, period1, period2, pars)
     alpha <- pars[1]
     beta <- pars[2]
@@ -193,9 +197,9 @@ dshw <- function(
   }
 
   # Forecasts
-  fcast <- (s + (1:h) * t) *
-    rep(I[n + (1:period1)], h / period1 + 1)[1:h] *
-    rep(w[n + (1:period2)], h / period2 + 1)[1:h]
+  fcast <- (s + seq_len(h) * t) *
+    rep_len(I[n + seq_len(period1)], h) *
+    rep_len(w[n + seq_len(period2)], h)
   fcast <- msts(fcast, c(period1, period2), start = tsp(y)[2] + 1 / tsp(y)[3])
 
   # Calculate MSE and MAPE
@@ -206,19 +210,11 @@ dshw <- function(
   e <- msts(e, c(period1, period2))
   if (armethod) {
     yhat <- yhat + phi * c(0, e[-n])
-    fcast <- fcast + phi^(1:h) * e[n]
+    fcast <- fcast + phi^seq_len(h) * e[n]
     e <- y - yhat
   }
   mse <- mean(e^2)
   mape <- mean(abs(e) / y) * 100
-
-  end.y <- end(y)
-  if (end.y[2] == frequency(y)) {
-    end.y[1] <- end.y[1] + 1
-    end.y[2] <- 1
-  } else {
-    end.y[2] <- end.y[2] + 1
-  }
 
   fcast <- msts(fcast, c(period1, period2))
 
@@ -282,15 +278,15 @@ dshw.mse <- function(par, y, period1, period2, pars) {
   } else {
     return(
       dshw(
-        y,
-        period1,
-        period2,
+        y = y,
+        period1 = period1,
+        period2 = period2,
         h = 1,
-        pars[1],
-        pars[2],
-        pars[3],
-        pars[4],
-        pars[5],
+        alpha = pars[1],
+        beta = pars[2],
+        gamma = pars[3],
+        omega = pars[4],
+        phi = pars[5],
         armethod = (abs(pars[5]) > 1e-7)
       )$model$mse
     )
@@ -304,7 +300,7 @@ seasindex <- function(y, p) {
   shorty <- y[1:n2]
   average <- numeric(n)
   simplema <- zoo::rollmean.default(shorty, p)
-  if (identical(p %% 2, 0)) {
+  if (p %% 2 == 0) {
     # Even order
     centeredma <- zoo::rollmean.default(simplema[1:(n2 - p + 1)], 2)
     average[p / 2 + 1:p] <- shorty[p / 2 + 1:p] / centeredma[1:p]

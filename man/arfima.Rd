@@ -10,7 +10,7 @@ arfima(
   estim = c("mle", "ls"),
   model = NULL,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   xreg = NULL,
   x = y,
   ...
@@ -20,7 +20,9 @@ arfima(
 \item{y}{a numeric vector or univariate time series of class \code{ts}}
 
 \item{drange}{Allowable values of d to be considered. Default of
-\code{c(0, 0.5)} ensures a stationary model is returned.}
+\code{c(0, 0.5)} ensures a stationary model is returned. If the estimated AR
+part is not stationary, the stationary ARMA model selected by
+\code{\link[=auto.arima]{auto.arima()}} is returned instead, with a warning.}
 
 \item{estim}{If \code{estim = "ls"}, then the ARMA parameters are calculated
 using the Haslett-Raftery algorithm. If \code{estim = "mle"}, then the ARMA
@@ -61,7 +63,7 @@ Raftery (1989) algorithm to estimate the parameters including d.
 \details{
 This function combines \code{\link[fracdiff:fracdiff]{fracdiff::fracdiff()}} and
 \code{\link[=auto.arima]{auto.arima()}} to automatically select and estimate an ARFIMA
-model.  The fractional differencing parameter is chosen first assuming an
+model. The fractional differencing parameter is chosen first assuming an
 ARFIMA(2,d,0) model. Then the data are fractionally differenced using the
 estimated d and an ARMA model is selected for the resulting time series
 using \code{\link[=auto.arima]{auto.arima()}}. Finally, the full ARFIMA(p,d,q) model is
@@ -69,12 +71,10 @@ re-estimated using \code{\link[fracdiff:fracdiff]{fracdiff::fracdiff()}}. If \co
 the ARMA coefficients are refined using \code{\link[stats:arima]{stats::arima()}}.
 }
 \examples{
-
 library(fracdiff)
 x <- fracdiff.sim(100, ma = -0.4, d = 0.3)$series
 fit <- arfima(x)
 tsdisplay(residuals(fit))
-
 }
 \references{
 J. Haslett and A. E. Raftery (1989) Space-time Modelling with
@@ -83,7 +83,7 @@ discussion); \emph{Applied Statistics} \bold{38}, 1-50.
 
 Hyndman, R.J. and Khandakar, Y. (2008) "Automatic time series forecasting:
 The forecast package for R", \emph{Journal of Statistical Software},
-\bold{26}(3).
+\bold{27}(3), 1-22.
 }
 \seealso{
 \code{\link[fracdiff:fracdiff]{fracdiff::fracdiff()}}, \code{\link[=auto.arima]{auto.arima()}}, \code{\link[=forecast.fracdiff]{forecast.fracdiff()}}.

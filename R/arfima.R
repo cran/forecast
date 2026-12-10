@@ -2,9 +2,9 @@
 na.ends <- function(x) {
   tspx <- tsp(x)
   # Strip initial and final missing values
-  nonmiss <- seq_along(x)[!is.na(x)]
+  nonmiss <- which(!is.na(x), useNames = FALSE)
   if (length(nonmiss) == 0) {
-    stop("No non-missing data")
+    stop("No non-missing data.")
   }
   j <- nonmiss[1]
   k <- nonmiss[length(nonmiss)]
@@ -20,14 +20,14 @@ na.ends <- function(x) {
 # returns y with the nas put back at beginning but not end.
 undo.na.ends <- function(x, y) {
   n <- length(x)
-  nonmiss <- seq_along(x)[!is.na(x)]
+  nonmiss <- which(!is.na(x), useNames = FALSE)
   j <- nonmiss[1]
   k <- nonmiss[length(nonmiss)]
   if (j > 1) {
-    y <- c(rep(NA, j - 1), y)
+    y <- c(rep(NA_real_, j - 1), y)
   }
   if (k < n) {
-    y <- c(y, rep(NA, n - k))
+    y <- c(y, rep(NA_real_, n - k))
   }
   tspx <- tsp(x)
   if (!is.null(tspx)) {
@@ -42,7 +42,7 @@ unfracdiff <- function(x, y, n, h, d) {
   b <- numeric(n)
   xnew <- LHS <- numeric(h)
   RHS <- cumsum(y)
-  bs <- cumsum(bin.c[1:h])
+  bs <- cumsum(bin.c[seq_len(h)])
   b <- bin.c[(1:n) + 1]
   xnew[1] <- RHS[1] <- y[1] - sum(b * rev(x))
   if (h > 1) {
@@ -53,10 +53,7 @@ unfracdiff <- function(x, y, n, h, d) {
       xnew[k] <- RHS[k] - LHS[k]
     }
   }
-  tspx <- tsp(x)
-  if (is.null(tspx)) {
-    tspx <- c(1, length(x), 1)
-  }
+  tspx <- tsp(x) %||% c(1, length(x), 1)
   ts(xnew, frequency = tspx[3], start = tspx[2] + 1 / tspx[3])
 }
 
@@ -71,7 +68,7 @@ unfracdiff <- function(x, y, n, h, d) {
 #'
 #' This function combines [fracdiff::fracdiff()] and
 #' [auto.arima()] to automatically select and estimate an ARFIMA
-#' model.  The fractional differencing parameter is chosen first assuming an
+#' model. The fractional differencing parameter is chosen first assuming an
 #' ARFIMA(2,d,0) model. Then the data are fractionally differenced using the
 #' estimated d and an ARMA model is selected for the resulting time series
 #' using [auto.arima()]. Finally, the full ARFIMA(p,d,q) model is
@@ -80,7 +77,9 @@ unfracdiff <- function(x, y, n, h, d) {
 #'
 #' @inheritParams Arima
 #' @param drange Allowable values of d to be considered. Default of
-#' `c(0, 0.5)` ensures a stationary model is returned.
+#' `c(0, 0.5)` ensures a stationary model is returned. If the estimated AR
+#' part is not stationary, the stationary ARMA model selected by
+#' [auto.arima()] is returned instead, with a warning.
 #' @param estim If `estim = "ls"`, then the ARMA parameters are calculated
 #' using the Haslett-Raftery algorithm. If `estim = "mle"`, then the ARMA
 #' parameters are calculated using full MLE via the [stats::arima()] function.
@@ -103,28 +102,38 @@ unfracdiff <- function(x, y, n, h, d) {
 #'
 #' Hyndman, R.J. and Khandakar, Y. (2008) "Automatic time series forecasting:
 #' The forecast package for R", \emph{Journal of Statistical Software},
-#' \bold{26}(3).
+#' \bold{27}(3), 1-22.
 #' @keywords ts
 #' @examples
-#'
 #' library(fracdiff)
 #' x <- fracdiff.sim(100, ma = -0.4, d = 0.3)$series
 #' fit <- arfima(x)
 #' tsdisplay(residuals(fit))
-#'
 arfima <- function(
   y,
   drange = c(0, 0.5),
   estim = c("mle", "ls"),
   model = NULL,
   lambda = NULL,
-  biasadj = FALSE,
+  biasadj = NULL,
   xreg = NULL,
   x = y,
   ...
 ) {
   estim <- match.arg(estim)
-  seriesname <- deparse1(substitute(y))
+  seriesname <- if (missing(x)) {
+    deparse1(substitute(y))
+  } else {
+    deparse1(substitute(x))
+  }
+
+  if (!is.null(model) && !inherits(model, "ARFIMA")) {
+    stop("`model` must be the output of a previous call to `arfima()`.")
+  }
+  if (!is.null(model) && is.null(lambda)) {
+    lambda <- model$lambda
+  }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
 
   orig.x <- x
   if (!is.null(lambda)) {
@@ -155,7 +164,7 @@ arfima <- function(
     # Choose p and q
     d <- fit$d
     y <- fracdiff::diffseries(xx, d = d)
-    fit <- auto.arima(
+    armafit <- fit <- auto.arima(
       y,
       max.P = 0,
       max.Q = 0,
@@ -176,6 +185,7 @@ arfima <- function(
     )
 
     # Refine parameters with MLE
+    mle.failed <- FALSE
     if (estim == "mle") {
       y <- fracdiff::diffseries(xx, d = fit$d)
       p <- length(fit$ar)
@@ -185,7 +195,7 @@ arfima <- function(
         order = c(p, 0, q),
         include.mean = FALSE,
         xreg = xreg
-      ))
+      ), silent = TRUE)
       if (inherits(fit2, "try-error")) {
         fit2 <- try(Arima(
           y,
@@ -193,7 +203,7 @@ arfima <- function(
           include.mean = FALSE,
           method = "ML",
           xreg = xreg
-        ))
+        ), silent = TRUE)
       }
       if (!inherits(fit2, "try-error")) {
         if (p > 0) {
@@ -204,8 +214,29 @@ arfima <- function(
         }
         fit$residuals <- fit2$residuals
       } else {
-        warning("MLE estimation failed. Returning LS estimates")
+        mle.failed <- TRUE
       }
+    }
+
+    # Neither fracdiff() nor the MLE failure fallback constrains the AR part
+    # to be stationary. If it is not, return the stationary ARMA model
+    # selected by auto.arima() along with the d used to select it.
+    if (length(fit$ar) > 0L && min(Mod(polyroot(c(1, -fit$ar)))) <= 1) {
+      warning(
+        "Estimated AR part is not stationary, ",
+        "returning the ARMA model selected by `auto.arima()` with d = ",
+        format(d, digits = 3),
+        "."
+      )
+      p <- armafit$arma[1]
+      q <- armafit$arma[2]
+      fit$d <- d
+      fit$ar <- armafit$coef[seq_len(p)]
+      fit$ma <- -armafit$coef[p + seq_len(q)]
+      fit$sigma <- sqrt(armafit$sigma2)
+      fit$residuals <- armafit$residuals
+    } else if (mle.failed) {
+      warning("MLE estimation failed, returning LS estimates.")
     }
   }
 
@@ -214,13 +245,17 @@ arfima <- function(
   fit$residuals <- undo.na.ends(x, residuals(fit))
   fit$fitted <- x - fit$residuals
   if (!is.null(lambda)) {
-    fit$fitted <- InvBoxCox(fit$fitted, lambda, biasadj, var(fit$residuals))
+    fit$fitted <- InvBoxCox(
+      fit$fitted,
+      lambda,
+      biasadj,
+      var(fit$residuals, na.rm = TRUE)
+    )
   }
   fit$lambda <- lambda
   fit$call <- match.call()
   fit$series <- seriesname
   fit <- structure(fit, class = c("fc_model", "ARFIMA", "fracdiff"))
-  # fit$call$data <- data.frame(x=x) #Consider replacing fit$call with match.call for consistency and tidyness
   fit
 }
 
@@ -241,17 +276,18 @@ forecast.fracdiff <- function(
   biasadj = attr(lambda, "biasadj"),
   ...
 ) {
-  if(abs(h - round(h)) > .Machine$double.eps^0.5 || h <= 0) {
-    stop("h must be a positive integer")
+  biasadj <- biasadj %||% FALSE
+  if (!is_count(h)) {
+    stop("`h` must be a positive integer.")
   }
-  h <- as.integer(round(h))
+  h <- as.integer(h)
   # Extract data
   x <- object$x <- getResponse(object)
   n <- length(x)
   m <- frequency(x)
   endx <- tsp(x)[2]
   if (is.null(x)) {
-    stop("Unable to find original time series")
+    stop("Can't find the original time series.")
   }
   if (!is.null(lambda)) {
     x <- BoxCox(x, lambda)
@@ -281,10 +317,10 @@ forecast.fracdiff <- function(
   q <- fit$arma[2]
   phi <- theta <- numeric(h)
   if (p > 0) {
-    phi[seq(p)] <- fit$coef[seq(p)]
+    phi[seq_len(p)] <- fit$coef[seq_len(p)]
   }
   if (q > 0) {
-    theta[seq(q)] <- fit$coef[p + seq(q)]
+    theta[seq_len(q)] <- fit$coef[p + seq_len(q)]
   }
   # Calculate psi weights
   new.phi <- psi <- numeric(h)
@@ -292,17 +328,18 @@ forecast.fracdiff <- function(
   if (h > 1) {
     new.phi[2L:h] <- -bin.c[2L:h]
     for (i in 2L:h) {
+      j <- seq_len(i - 1)
       if (p > 0) {
-        new.phi[i] <- sum(phi[seq(i - 1)] * bin.c[rev(seq(i - 1))]) - bin.c[i]
+        new.phi[i] <- sum(phi[j] * bin.c[rev(j)]) - bin.c[i]
       }
-      psi[i] <- sum(new.phi[2L:i] * rev(psi[seq(i - 1)])) + theta[i - 1]
+      psi[i] <- sum(new.phi[2L:i] * rev(psi[j])) + theta[i - 1]
     }
   }
 
   # Compute forecast variances
   fse <- sqrt(cumsum(psi^2) * fit$sigma2)
   # Compute prediction intervals
-  level <- getConfLevel(level, fan)
+  level <- get_conf_level(level, fan)
   if (simulate || bootstrap) {
     # Compute prediction intervals using simulations
     hilo <- simulate_forecast(
@@ -319,45 +356,34 @@ forecast.fracdiff <- function(
     upper <- hilo$upper
   } else {
     # Compute prediction intervals using normal approximation
-    nint <- length(level)
-    upper <- lower <- matrix(NA, ncol = nint, nrow = h)
-    for (i in seq_len(nint)) {
-      qq <- qnorm(0.5 * (1 + level[i] / 100))
-      lower[, i] <- fcast.x - qq * fse
-      upper[, i] <- fcast.x + qq * fse
-    }
-    lower <- ts(lower + meanx, start = endx + 1/m, frequency = m)
-    upper <- ts(upper + meanx, start = endx + 1/m, frequency = m)
-    colnames(lower) <- colnames(upper) <- paste0(level, "%")
+    hilo <- normal_intervals(fcast.x + meanx, fse, level)
+    lower <- ts(hilo$lower, start = endx + 1 / m, frequency = m)
+    upper <- ts(hilo$upper, start = endx + 1 / m, frequency = m)
   }
   res <- undo.na.ends(x, residuals(fit))
   fits <- x - res
   mean.fcast <- ts(
     fcast.x + meanx,
-    start = endx + 1/m,
+    start = endx + 1 / m,
     frequency = m
   )
   if (!is.null(lambda)) {
     x <- InvBoxCox(x, lambda)
-    fits <- InvBoxCox(fits, lambda)
+    fits <- InvBoxCox(fits, lambda, biasadj, var(res, na.rm = TRUE))
     mean.fcast <- InvBoxCox(
       mean.fcast,
       lambda = lambda,
       biasadj = biasadj,
       fvar = fse^2
     )
-    if(!bootstrap && !simulate) {
+    if (!bootstrap && !simulate) {
       # Bootstrap intervals are already backtransformed
       lower <- InvBoxCox(lower, lambda)
       upper <- InvBoxCox(upper, lambda)
     }
   }
 
-  seriesname <- if (!is.null(object$series)) {
-    object$series
-  } else {
-    deparse(object$call$x)
-  }
+  seriesname <- object$series %||% deparse1(object$call$x)
   structure(
     list(
       x = x,
@@ -390,7 +416,7 @@ fitted.ARFIMA <- function(object, h = 1, ...) {
   } else {
     if (h != 1) {
       warning(
-        "h-step fits are not supported for models produced by fracdiff(), returning one-step fits (h=1)"
+        "Multi-step fits are not supported for models produced by `fracdiff()`, returning one-step fits (`h = 1`)."
       )
     }
     x <- getResponse(object)

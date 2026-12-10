@@ -40,15 +40,14 @@
 #'
 #' @keywords ts
 #' @examples
-#'
-#' #Fit an AR(2) model to each rolling origin subset
+#' # Fit an AR(2) model to each rolling origin subset
 #' far2 <- function(x, h) forecast(Arima(x, order = c(2, 0, 0)), h = h)
 #' e <- tsCV(lynx, far2, h = 1)
 #'
-#' #Fit the same model with a rolling window of length 30
+#' # Fit the same model with a rolling window of length 30
 #' e <- tsCV(lynx, far2, h = 1, window = 30)
 #'
-#' #Example with exogenous predictors
+#' # Example with exogenous predictors
 #' far2_xreg <- function(x, h, xreg, newxreg) {
 #'   forecast(Arima(x, order = c(2, 0, 0), xreg = xreg), xreg = newxreg)
 #' }
@@ -56,7 +55,6 @@
 #' y <- ts(rnorm(50))
 #' xreg <- matrix(rnorm(100), ncol = 2)
 #' e <- tsCV(y, far2_xreg, h = 3, xreg = xreg)
-#'
 #' @export
 tsCV <- function(
   y,
@@ -70,19 +68,22 @@ tsCV <- function(
   y <- as.ts(y)
   n <- length(y)
   e <- ts(matrix(NA_real_, nrow = n, ncol = h))
+  if (initial < 0) {
+    stop("`initial` must be non-negative.")
+  }
   if (initial >= n) {
-    stop("initial period too long")
+    stop("`initial` must be less than the length of `y`.")
   }
   tsp(e) <- tsp(y)
   if (!is.null(xreg)) {
     # Make xreg a ts object to allow easy subsetting later
     xreg <- ts(as.matrix(xreg))
     if (NROW(xreg) != length(y)) {
-      stop("xreg must be of the same size as y")
+      stop("`xreg` must have the same number of rows as the length of `y`.")
     }
     # Pad xreg with NAs
     xreg <- ts(
-      rbind(xreg, matrix(NA, nrow = h, ncol = NCOL(xreg))),
+      rbind(xreg, matrix(NA_real_, nrow = h, ncol = NCOL(xreg))),
       start = start(y),
       frequency = frequency(y)
     )
@@ -93,13 +94,7 @@ tsCV <- function(
     indx <- seq(window + initial, n - 1L, by = 1L)
   }
   for (i in indx) {
-    if (is.null(window)) {
-      start <- 1L
-    } else if (i - window >= 0L) {
-      start <- i - window + 1L
-    } else {
-      stop("small window")
-    }
+    start <- if (is.null(window)) 1L else i - window + 1L
     y_subset <- subset(y, start = start, end = i)
     if (is.null(xreg)) {
       fc <- try(
@@ -107,13 +102,6 @@ tsCV <- function(
         silent = TRUE
       )
     } else {
-      if (is.null(window)) {
-        start <- 1L
-      } else if (i - window >= 0L) {
-        start <- i - window + 1L
-      } else {
-        stop("small window")
-      }
       xreg_subset <- subset(xreg, start = start, end = i)
       xreg_future <- subset(xreg, start = i + 1, end = i + h)
       fc <- try(
@@ -130,13 +118,13 @@ tsCV <- function(
       )
     }
     if (!inherits(fc, "try-error")) {
-      e[i, ] <- y[i + seq(h)] - fc$mean[seq(h)]
+      e[i, ] <- y[i + seq_len(h)] - fc$mean[seq_len(h)]
     }
   }
   if (h == 1) {
     return(e[, 1L])
   } else {
-    colnames(e) <- paste0("h=", 1:h)
+    colnames(e) <- paste0("h=", seq_len(h))
     return(e)
   }
 }
@@ -149,7 +137,7 @@ tsCV <- function(
 #'
 #' `CVar` computes the errors obtained by applying an autoregressive
 #' modelling function to subsets of the time series `y` using k-fold
-#' cross-validation as described in Bergmeir, Hyndman and Koo (2015). It also
+#' cross-validation as described in Bergmeir, Hyndman and Koo (2018). It also
 #' applies a Ljung-Box test to the residuals. If this test is significant
 #' (see returned pvalue), there is serial correlation in the residuals and the
 #' model can be considered to be underfitting the data. In this case, the
@@ -171,12 +159,12 @@ tsCV <- function(
 #' @author Gabriel Caceres and Rob J Hyndman
 #' @seealso [CV()], [tsCV()].
 #' @references Bergmeir, C., Hyndman, R.J., Koo, B. (2018) A note on the
-#' validity of cross-validation for evaluating time series prediction.
+#' validity of cross-validation for evaluating autoregressive time series
+#' prediction.
 #' \emph{Computational Statistics & Data Analysis}, \bold{120}, 70-83.
 #' \url{https://robjhyndman.com/publications/cv-time-series/}.
 #' @keywords ts
 #' @examples
-#'
 #' modelcv <- CVar(lynx, k = 5, lambda = 0.15)
 #' print(modelcv)
 #' print(modelcv$fold1)
@@ -186,7 +174,6 @@ tsCV <- function(
 #'   autolayer(modelcv$testfit, series = "Fits") +
 #'   autolayer(modelcv$residuals, series = "Residuals")
 #' ggAcf(modelcv$residuals)
-#'
 #' @export
 CVar <- function(
   y,
@@ -197,11 +184,13 @@ CVar <- function(
   LBlags = 24,
   ...
 ) {
+  series <- deparse1(substitute(y))
+  y <- as.ts(y)
   nx <- length(y)
   # n-folds at most equal number of points
   k <- min(as.integer(k), nx)
   if (k <= 1L) {
-    stop("k must be at least 2")
+    stop("`k` must be at least 2.")
   }
   # Set up folds
   ind <- seq_len(nx)
@@ -212,22 +201,22 @@ CVar <- function(
   }
 
   cvacc <- matrix(NA_real_, nrow = k, ncol = 7)
-  out <- vector("list", k)
+  out <- stats::setNames(vector("list", k), paste0("fold", seq_len(k)))
   alltestfit <- rep_len(NA, nx)
   for (i in seq_len(k)) {
-    out[[paste0("fold", i)]] <- list()
     testset <- ind[fold == i]
     trainset <- ind[fold != i]
     trainmodel <- FUN(y, subset = trainset, ...)
     testmodel <- FUN(y, model = trainmodel, xreg = trainmodel$xreg)
     testfit <- fitted(testmodel)
-    acc <- accuracy(y, testfit, test = testset)
+    acc <- accuracy(testfit, y, test = testset)
     cvacc[i, ] <- acc
-    out[[paste0("fold", i)]]$model <- trainmodel
-    out[[paste0("fold", i)]]$accuracy <- acc
-
-    out[[paste0("fold", i)]]$testfit <- testfit
-    out[[paste0("fold", i)]]$testset <- testset
+    out[[i]] <- list(
+      model = trainmodel,
+      accuracy = acc,
+      testfit = testfit,
+      testset = testset
+    )
 
     alltestfit[testset] <- testfit[testset]
 
@@ -241,7 +230,7 @@ CVar <- function(
   out$testfit <- ts(alltestfit)
   tsp(out$testfit) <- tsp(y)
 
-  out$residuals <- out$testfit - y
+  out$residuals <- y - out$testfit
   out$LBpvalue <- Box.test(out$residuals, type = "Ljung", lag = LBlags)$p.value
 
   out$k <- k
@@ -256,7 +245,7 @@ CVar <- function(
     dimnames = list(colnames(acc), "SD")
   )
   out$CVsummary <- cbind(CVmean, CVsd)
-  out$series <- deparse1(substitute(y))
+  out$series <- series
   out$call <- match.call()
   structure(out, class = c("CVar", class(trainmodel)))
 }

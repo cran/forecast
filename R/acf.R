@@ -54,14 +54,12 @@
 #' Time Series Analysis}, 31(6), 471-482.
 #' @keywords ts
 #' @examples
-#'
 #' Acf(wineind)
 #' Pacf(wineind)
 #' \dontrun{
 #' taperedacf(wineind, nsim = 50)
 #' taperedpacf(wineind, nsim = 50)
 #' }
-#'
 #' @export
 Acf <- function(
   x,
@@ -97,11 +95,11 @@ Acf <- function(
   acf.out$series <- deparse1(substitute(x))
 
   # Make lags in integer units
-  nlags <- dim(acf.out$lag)[1]
+  nlags <- nrow(acf.out$lag)
   if (type == "partial") {
-    acf.out$lag[] <- seq(nlags)
+    acf.out$lag[] <- seq_len(nlags)
   } else {
-    acf.out$lag[] <- seq(nlags) - 1
+    acf.out$lag[] <- seq_len(nlags) - 1
   }
 
   # Plot if required
@@ -199,7 +197,7 @@ seasonalaxis <- function(frequency, nlags, type, plot = TRUE) {
   } else {
     # Determine which frequency to show
     np <- trunc(nlags / frequency)
-    frequency <- frequency[which(np <= 16)]
+    frequency <- frequency[np <= 16]
     if (length(frequency) > 0L) {
       frequency <- min(frequency)
     } else {
@@ -239,7 +237,7 @@ Pacf <- function(
 
   # Plot if required
   if (plot) {
-    nlags <- dim(object$lag)[1]
+    nlags <- nrow(object$lag)
     plot.out <- object
     # Check if there is a ylim input
     if ("ylim" %in% ...names()) {
@@ -288,7 +286,7 @@ Ccf <- function(
   )
 
   # Make lags in integer units
-  nlags <- (dim(ccf.out$lag)[1] - 1) / 2
+  nlags <- (nrow(ccf.out$lag) - 1) / 2
   ccf.out$lag[, 1, 1] <- -nlags:nlags
   # Plot if required
   if (plot) {
@@ -303,11 +301,7 @@ Ccf <- function(
 }
 
 kappa <- function(x) {
-  k <- rep(0, length(x))
-  x <- abs(x)
-  k[x <= 1] <- 1
-  k[x > 1 & x <= 2] <- 2 - x[x > 1 & x <= 2]
-  k
+  pmax(0, pmin(1, 2 - abs(x)))
 }
 
 # McMurry-Politis estimate of ACF
@@ -316,7 +310,7 @@ wacf <- function(x, lag.max = length(x) - 1) {
   n <- length(x)
   lag.max <- min(lag.max, n - 1)
   if (lag.max < 0) {
-    stop("'lag.max' must be at least 0")
+    stop("`lag.max` must be at least 0.")
   }
 
   # Standard estimator
@@ -326,7 +320,6 @@ wacf <- function(x, lag.max = length(x) - 1) {
     plot = FALSE,
     na.action = na.contiguous
   )
-  acfest$series <- deparse1(substitute(x))
 
   # Taper estimates
   s <- seq_along(acfest$acf[,, 1])
@@ -351,13 +344,9 @@ wacf <- function(x, lag.max = length(x) - 1) {
   # Construct covariance matrix
   gamma <- acfest$acf[,, 1]
   s <- length(gamma)
-  Gamma <- matrix(1, s, s)
-  d <- row(Gamma) - col(Gamma)
-  for (i in seq_len(s - 1)) {
-    Gamma[d == i | d == (-i)] <- gamma[i + 1]
-  }
+  Gamma <- toeplitz(gamma)
   # Compute eigenvalue decomposition
-  ei <- eigen(Gamma)
+  ei <- eigen(Gamma, symmetric = TRUE)
   # Shrink eigenvalues
   d <- pmax(ei$values, 20 / n)
   # Construct new covariance matrix
@@ -398,8 +387,6 @@ wpacf <- function(x, lag.max = length(x) - 1) {
       phis[1:(k - 1)] <- old.phis - phis[k] * rev(old.phis)
       pacf[k] <- phis[k]
       pev[k + 1] <- pev[k] * (1 - phis[k]^2)
-      # if(abs(pacf[k]) > 1)
-      #  warning("PACF larger than 1 in absolute value")
     }
   }
   out$acf[,, 1] <- pacf
@@ -424,9 +411,7 @@ taperedacf <- function(
 ) {
   type <- match.arg(type)
 
-  if (is.null(lag.max)) {
-    lag.max <- max(floor(20 * log10(length(x))), 4 * frequency(x))
-  }
+  lag.max <- lag.max %||% max(floor(20 * log10(length(x))), 4 * frequency(x))
   lag <- min(lag.max, length(x) - 1)
 
   if (type == "correlation") {
@@ -482,13 +467,9 @@ plot.mpacf <- function(
   object <- x
   lagx <- 1:object$lag
 
-  if (is.null(xlim)) {
-    xlim <- c(1, object$lag)
-  }
-  if (is.null(ylim)) {
-    ylim <- range(object$z, object$upper, object$lower)
-  }
-  if (ylab == "") {
+  xlim <- xlim %||% c(1, object$lag)
+  ylim <- ylim %||% range(object$z, object$upper, object$lower)
+  if (!nzchar(ylab)) {
     ylab <- if (object$type == "partial") "PACF" else "ACF"
   }
 
@@ -524,7 +505,6 @@ plot.mpacf <- function(
         border = FALSE
       )
     }
-    #    polygon(c(lagx,rev(lagx)),c(object$lower,rev(object$upper)),col=gray(.60),border=FALSE)
   }
   lines(lagx, object$z, lwd = 1.5)
   j <- (object$lower < 0 & object$upper > 0)

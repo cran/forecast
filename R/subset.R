@@ -31,7 +31,6 @@
 #' plot(subset(gas, month = "November"))
 #' subset(woolyrnq, quarter = 3)
 #' subset(USAccDeaths, start = 49)
-#'
 #' @export
 subset.ts <- function(
   x,
@@ -45,10 +44,10 @@ subset.ts <- function(
 ) {
   if (!is.null(subset)) {
     if (NROW(subset) != NROW(x)) {
-      stop("subset must be the same length as x")
+      stop("`subset` must be the same length as `x`.")
     }
     if (NCOL(subset) != 1) {
-      stop("subset must be a vector of rows to keep")
+      stop("`subset` must be a vector of rows to keep.")
     }
     if (is.mts(x)) {
       return(subset.matrix(x, subset))
@@ -56,12 +55,8 @@ subset.ts <- function(
       return(subset.default(x, subset))
     }
   } else if (!is.null(start) || !is.null(end)) {
-    if (is.null(start)) {
-      start <- 1
-    }
-    if (is.null(end)) {
-      end <- NROW(x)
-    }
+    start <- start %||% 1
+    end <- end %||% NROW(x)
     if (is.mts(x)) {
       xsub <- x[start:end, , drop = FALSE]
     } else {
@@ -74,11 +69,11 @@ subset.ts <- function(
       start = tspx[1L] + (start - 1) / tspx[3L]
     ))
   } else if (frequency(x) <= 1) {
-    stop("Data must be seasonal")
+    stop("`x` must be a seasonal time series.")
   }
   if (!is.null(month)) {
     if (frequency(x) != 12) {
-      stop("Data is not monthly")
+      stop("`x` must be a monthly time series.")
     }
     if (is.character(month)) {
       season <- pmatch(
@@ -91,14 +86,14 @@ subset.ts <- function(
     }
     season <- na.omit(season)
     if (length(season) == 0L) {
-      stop("No recognizable months")
+      stop("No recognizable months in `month`.")
     }
     if (min(season) < 1L || max(season) > 12L) {
-      stop("Months must be between 1 and 12")
+      stop("`month` must be between 1 and 12.")
     }
   } else if (!is.null(quarter)) {
     if (frequency(x) != 4) {
-      stop("Data is not quarterly")
+      stop("`x` must be a quarterly time series.")
     }
     if (is.character(quarter)) {
       season <- pmatch(tolower(quarter), paste0("q", 1:4), duplicates.ok = TRUE)
@@ -107,15 +102,15 @@ subset.ts <- function(
     }
     season <- na.omit(season)
     if (length(season) == 0L) {
-      stop("No recognizable quarters")
+      stop("No recognizable quarters in `quarter`.")
     }
     if (min(season) < 1L || max(season) > 4L) {
-      stop("Quarters must be between 1 and 4")
+      stop("`quarter` must be between 1 and 4.")
     }
   } else if (is.null(season)) {
-    stop("No subset specified")
+    stop("No subset specified.")
   } else if (min(season) < 1L || max(season) > frequency(x)) {
-    stop(paste("Seasons must be between 1 and", frequency(x)))
+    stop(sprintf("`season` must be between 1 and %s.", frequency(x)))
   }
 
   start <- utils::head(time(x)[cycle(x) %in% season], 1)
@@ -141,7 +136,7 @@ if (getRversion() < "4.5.0") {
     attr_x$names <- NULL
     if (NCOL(x) > 1) {
       hx <- head.matrix(as.matrix(x), n = n, ...)
-    } else if ((length(x) + n) > 0) {
+    } else if (length(x) + n > 0) {
       hx <- head(c(x), n = n, ...)
     } else {
       return(numeric(0))
@@ -158,7 +153,7 @@ if (getRversion() < "4.5.0") {
     attr_x$names <- NULL
     if (NCOL(x) > 1) {
       hx <- tail.matrix(as.matrix(x), n = n, ...)
-    } else if ((length(x) + n) > 0) {
+    } else if (length(x) + n > 0) {
       hx <- tail(c(x), n = n, ...)
     } else {
       return(numeric(0))
@@ -175,8 +170,11 @@ if (getRversion() < "4.5.0") {
 #' @rdname subset.ts
 #' @export
 subset.msts <- function(x, subset = NULL, start = NULL, end = NULL, ...) {
-  out <- subset.ts(x, start = start, end = end, ...)
+  out <- subset.ts(x, subset = subset, start = start, end = end, ...)
   tspx <- tsp(out)
+  if (is.null(tspx)) {
+    return(out)
+  }
   msts(
     out,
     seasonal.periods = attr(x, "msts"),

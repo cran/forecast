@@ -26,11 +26,9 @@
 #' @seealso [forecast.lm()], [stats::lm()].
 #' @keywords stats
 #' @examples
-#'
 #' y <- ts(rnorm(120, 0, 3) + 1:120 + 20 * sin(2 * pi * (1:120) / 12), frequency = 12)
 #' fit <- tslm(y ~ trend + season)
 #' plot(forecast(fit, h = 20))
-#'
 #' @export
 tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   cl <- match.call()
@@ -40,7 +38,7 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   if (missing(data)) {
     mt <- try(terms(formula))
     if (inherits(mt, "try-error")) {
-      stop("Cannot extract terms from formula, please provide data argument.")
+      stop("Can't extract terms from `formula`, provide the `data` argument.")
     }
   } else {
     mt <- terms(formula, data = data)
@@ -51,16 +49,12 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   # Check for time series variables
   tsvar <- match(c("trend", "season"), as.character(vars), 0L)
   # Check for functions (which should be evaluated later, in lm)
-  fnvar <- NULL
-  for (i in 2:length(vars)) {
-    term <- vars[[i]]
-    if (!is.symbol(term)) {
-      if (typeof(eval(term[[1]])) == "closure") {
-        # If this term is a function (alike fourier)
-        fnvar <- c(fnvar, i)
-      }
-    }
-  }
+  fnvar <- which(vapply(
+    vars[-1],
+    \(x) !is.symbol(x) && typeof(eval(x[[1]])) == "closure",
+    logical(1)
+  )) +
+    1L
 
   ## Fix formula's environment for correct `...` scoping.
   attr(formula, ".Environment") <- environment()
@@ -68,7 +62,7 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   ## Ensure response variable is taken from dataset (including transformations)
   formula[[2]] <- as.symbol(deparse(formula[[2]]))
 
-  if (sum(c(tsvar, fnvar)) > 0) {
+  if (any(c(tsvar, fnvar) > 0)) {
     # Remove variables not needed in data (trend+season+functions)
     rmvar <- c(tsvar, fnvar)
     rmvar <- rmvar[rmvar != attr(mt, "response") + 1] # Never remove the reponse variable
@@ -81,7 +75,6 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   if (!missing(data)) {
     # Check for any missing variables in data
     vars <- vars[c(TRUE, !as.character(vars[-1]) %in% colnames(data))]
-    dataname <- substitute(data)
   }
   if (!missing(data)) {
     data <- datamat(
@@ -110,7 +103,7 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
     tspx <- tsp(data)
   }
   if (is.null(tspx)) {
-    stop("Not time series data, use lm()")
+    stop("Not time series data, use `lm()` instead.")
   }
   tsdat <- match(c("trend", "season"), cn, 0L)
 
@@ -125,7 +118,7 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
     # &tsvar[2]!=0){#If "season" is not in data, but is in formula
     if (tsvar[2] != 0 && tspx[3] <= 1) {
       # Nonseasonal data, and season requested
-      stop("Non-seasonal data cannot be modelled using a seasonal factor")
+      stop("Non-seasonal data can't be modelled using a seasonal factor.")
     }
     season <- as.factor(cycle(data[, 1]))
     cn <- c(cn, "season")
@@ -136,19 +129,19 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   ## Subset the data according to subset argument
   if (!missing(subset)) {
     if (!is.logical(subset)) {
-      stop("subset must be logical")
+      stop("`subset` must be logical.")
     } else if (NCOL(subset) > 1) {
-      stop("subset must be a logical vector")
+      stop("`subset` must be a logical vector.")
     } else if (NROW(subset) != NROW(data)) {
       stop(
-        "Subset must be the same length as the number of rows in the dataset"
+        "`subset` must be the same length as the number of rows in `data`."
       )
     }
-    warning("Subset has been assumed contiguous")
+    warning("`subset` has been assumed contiguous.")
     timesx <- time(data[, 1])[subset]
     tspx <- recoverTSP(timesx)
     if (tspx[3] == 1 && tsdat[2] == 0 && tsvar[2] != 0) {
-      stop("Non-seasonal data cannot be modelled using a seasonal factor")
+      stop("Non-seasonal data can't be modelled using a seasonal factor.")
     }
     data <- data[subset, ] # model.frame(formula,as.data.frame(data[subsetTF,]))
   }
@@ -176,16 +169,13 @@ tslm <- function(formula, data, subset, lambda = NULL, biasadj = FALSE, ...) {
   ]) <- tspx
   fit$call <- cl
   fit$method <- "Linear regression model"
-  if (exists("dataname")) {
-    fit$call$data <- dataname
-  }
   if (!is.null(lambda)) {
     fit$lambda <- lambda
     fit$fitted.values <- InvBoxCox(
       fit$fitted.values,
       lambda,
       biasadj,
-      var(fit$residuals)
+      var(fit$residuals, na.rm = TRUE)
     )
     fit$x <- InvBoxCox(fit$x, lambda)
   }
@@ -229,11 +219,9 @@ fitted.tslm <- function(object, ...) {
 #' @seealso [tslm()], [stats::lm()].
 #' @keywords stats
 #' @examples
-#'
 #' y <- ts(rnorm(120, 0, 3) + 1:120 + 20 * sin(2 * pi * (1:120) / 12), frequency = 12)
 #' fit <- tslm(y ~ trend + season)
 #' plot(forecast(fit, h = 20))
-#'
 #' @export
 forecast.lm <- function(
   object,
@@ -247,18 +235,11 @@ forecast.lm <- function(
   ...
 ) {
   if (h < 1) {
-    stop("The forecast horizon must be at least 1.")
+    stop("`h` must be at least 1.")
   }
-  level <- getConfLevel(level, fan)
-  if (is.null(biasadj)) {
-    if (!is.null(object$lambda)) {
-      biasadj <- attr(object$lambda, "biasadj")
-    } else {
-      biasadj <- FALSE
-    }
-  }
+  level <- get_conf_level(level, fan)
+  biasadj <- biasadj %||% FALSE
   if (!is.null(object$data)) {
-    # no longer exists
     origdata <- object$data
   } else if (!is.null(object$model)) {
     origdata <- object$model
@@ -266,7 +247,7 @@ forecast.lm <- function(
     origdata <- try(object$data <- eval(object$call$data), silent = TRUE)
     if (inherits(origdata, "try-error")) {
       stop(
-        "Could not find data. Try training your model using tslm() or attach data directly to the object via object$data<-modeldata for some object<-lm(formula,modeldata)."
+        "Can't find the data. Train the model using `tslm()` or attach the data to the object via `object$data <- modeldata` for some `object <- lm(formula, modeldata)`."
       )
     }
   } else {
@@ -276,7 +257,7 @@ forecast.lm <- function(
     origdata <- as.data.frame(origdata)
     if (!is.data.frame(origdata)) {
       stop(
-        "Could not find data.  Try training your model using tslm() or attach data directly to the object via object$data<-modeldata for some object<-lm(formula,modeldata)."
+        "Can't find the data. Train the model using `tslm()` or attach the data to the object via `object$data <- modeldata` for some `object <- lm(formula, modeldata)`."
       )
     }
   }
@@ -284,34 +265,20 @@ forecast.lm <- function(
   # Check if the forecasts will be time series
   if (ts && is.ts(origdata)) {
     tspx <- tsp(origdata)
-    timesx <- time(origdata)
   } else if (ts && is.ts(origdata[, 1])) {
     tspx <- tsp(origdata[, 1])
-    timesx <- time(origdata[, 1])
   } else if (ts && is.ts(fitted(object))) {
     tspx <- tsp(fitted(object))
-    timesx <- time(fitted(object))
   } else {
     tspx <- NULL
   }
-  # if(!is.null(object$call$subset))
-  # {
-  #   j <- eval(object$call$subset)
-  #   origdata <- origdata[j,]
-  #   if(!is.null(tspx))
-  #   {
-  #     # Try to figure out times for subset. Assume they are contiguous.
-  #     timesx <- timesx[j]
-  #     tspx <- tsp(origdata) <- c(min(timesx),max(timesx),tspx[3])
-  #   }
-  # }
   # Add trend and seasonal to data frame
   oldterms <- terms(object)
   # Adjust terms for function variables and rename datamat colnames to match.
+  oldnewdata <- NULL
   if (!missing(newdata)) {
-    reqvars <- as.character(attr(object$terms, "variables")[-1])[
-      -attr(object$terms, "response")
-    ]
+    termvars <- as.character(attr(object$terms, "variables")[-1])
+    reqvars <- termvars[-attr(object$terms, "response")]
     # Search for time series variables
     tsvar <- match(c("trend", "season"), reqvars, 0L)
     # Check if required variables are functions
@@ -325,20 +292,20 @@ forecast.lm <- function(
     )
     if (!is.data.frame(newdata)) {
       newdata <- datamat(newdata)
-      colnames(newdata)[1] <- if (sum(tsvar > 0)) {
+      colnames(newdata)[1] <- if (any(tsvar > 0)) {
         reqvars[-tsvar][1]
       } else {
         reqvars[1]
       }
       warning(
-        "newdata column names not specified, defaulting to first variable required."
+        "`newdata` column names not specified, defaulting to the first variable required."
       )
     }
     oldnewdata <- newdata
     newvars <- make.names(colnames(newdata))
     # Check if variables are missing
     misvar <- match(make.names(reqvars), newvars, 0L) == 0L
-    if (any(!misvar & !fnvar)) {
+    if (!all(misvar | fnvar)) {
       # If any variables are not missing/functions, add them to data
       tmpdata <- datamat(newdata[reqvars[!misvar]])
       rm1 <- FALSE
@@ -348,7 +315,7 @@ forecast.lm <- function(
       rm1 <- TRUE
     }
     # Remove trend and seasonality from required variables
-    if (sum(tsvar) > 0) {
+    if (any(tsvar > 0)) {
       reqvars <- reqvars[-tsvar]
       fnvar <- fnvar[-tsvar]
       misvar <- match(make.names(reqvars), newvars, 0L) == 0L
@@ -357,18 +324,14 @@ forecast.lm <- function(
       # If any variables are missing/functions
       reqvars <- reqvars[misvar | fnvar] # They are required
       fnvar <- fnvar[misvar | fnvar] # Update required function variables
+      coefnames <- names(object$coefficients)
       for (i in reqvars) {
         found <- FALSE
-        subvars <- NULL
-        for (j in seq_along(object$coefficients)) {
-          subvars[j] <- pmatch(i, names(object$coefficients)[j])
-        }
-        subvars <- !is.na(subvars)
-        subvars <- names(object$coefficients)[subvars]
+        subvars <- coefnames[startsWith(coefnames, i)]
         # Detect if subvars if multivariate
         if (length(subvars) > 1) {
           # Extract prefix only
-          subvars <- substr(subvars, nchar(i) + 1, 999L)
+          subvars <- substring(subvars, nchar(i) + 1)
           fsub <- match(make.names(subvars), newvars, 0L)
           if (any(fsub == 0)) {
             # Check for misnamed columns
@@ -388,31 +351,23 @@ forecast.lm <- function(
           # Check if it is a function
           if (fnvar[match(i, reqvars)]) {
             # Pre-evaluate function from data
-            tmpdata[[length(tmpdata) + 1]] <- eval(
-              parse(text = subvars)[[1]],
-              newdata
-            )
+            tmpdata[[length(tmpdata) + 1]] <- eval(str2lang(subvars), newdata)
             found <- TRUE
           }
         }
         if (found) {
-          names(tmpdata)[length(tmpdata)] <- paste0(
-            "solvedFN___",
-            match(i, reqvars)
-          )
+          fn_name <- paste0("solvedFN___", match(i, reqvars))
+          names(tmpdata)[length(tmpdata)] <- fn_name
           subvarloc <- match(i, lapply(attr(object$terms, "predvars"), deparse))
           attr(object$terms, "predvars")[[subvarloc]] <- attr(
             object$terms,
             "variables"
-          )[[subvarloc]] <- parse(
-            text = paste0("solvedFN___", match(i, reqvars))
-          )[[1]]
+          )[[subvarloc]] <- as.name(fn_name)
         } else {
-          warning(
-            "Could not find required variable ",
-            i,
-            " in newdata. Specify newdata as a named data.frame"
-          )
+          warning(sprintf(
+            "Can't find required variable %s in `newdata`. Specify `newdata` as a named data frame.",
+            i
+          ))
         }
       }
     }
@@ -425,7 +380,7 @@ forecast.lm <- function(
   if (!is.null(tspx)) {
     # Always generate trend series
     if (is.null(origdata$trend)) {
-      trend <- NCOL(origdata) + seq_len(h)
+      trend <- NROW(origdata) + seq_len(h)
     } else {
       trend <- max(origdata$trend) + seq_len(h)
     }
@@ -440,24 +395,13 @@ forecast.lm <- function(
     newdata <- cbind(newdata, season)
   }
   newdata <- as.data.frame(newdata)
-  if (!exists("oldnewdata")) {
-    oldnewdata <- newdata
-  }
+  oldnewdata <- oldnewdata %||% newdata
   # If only one column, assume its name.
   if (ncol(newdata) == 1 && colnames(newdata)[1] == "newdata") {
     colnames(newdata) <- as.character(formula(object$model))[3]
   }
 
-  # Check regressors included in newdata.
-  # Not working so removed for now.
-  # xreg <- attributes(terms(object$model))$term.labels
-  # if(any(!is.element(xreg,colnames(newdata))))
-  #  stop("Predictor variables not included")
-
   object$x <- getResponse(object)
-  # responsevar <- as.character(formula(object$model))[2]
-  # responsevar <- gsub("`","",responsevar)
-  # object$x <- model.frame(object$model)[,responsevar]
 
   # Remove missing values from residuals
   predict_object <- object
@@ -477,25 +421,26 @@ forecast.lm <- function(
   }
 
   if (nrow(newdata) != length(out[[1]]$fit[, 1])) {
-    stop("Variables not found in newdata")
+    stop("Variables not found in `newdata`.")
   }
 
   object$terms <- oldterms
   if (is.null(object$series)) {
     # Model produced via lm(), add series attribute
-    object$series <- deparse(attr(oldterms, "variables")[[
-      1 + attr(oldterms, "response")
-    ]])
+    response <- attr(oldterms, "variables")[[1 + attr(oldterms, "response")]]
+    object$series <- deparse(response)
   }
   fcast <- list(
     model = object,
-    mean = out[[1]]$fit[, 1],
-    lower = out[[1]]$fit[, 2],
-    upper = out[[1]]$fit[, 3],
+    # `fit[, 1]` drops the name for one-row newdata, so restore it
+    mean = stats::setNames(out[[1]]$fit[, 1], rownames(out[[1]]$fit)),
+    lower = do.call(cbind, lapply(out, \(x) x$fit[, 2, drop = FALSE])),
+    upper = do.call(cbind, lapply(out, \(x) x$fit[, 3, drop = FALSE])),
     level = level,
     x = object$x,
     series = object$series
   )
+  colnames(fcast$lower) <- colnames(fcast$upper) <- paste0(level, "%")
   fcast$method <- "Linear regression model"
   fcast$newdata <- oldnewdata
   fcast$residuals <- residuals(object)
@@ -508,18 +453,13 @@ forecast.lm <- function(
     tspx <- NULL
   }
   if (!is.null(tspx)) {
+    names(fcast$x) <- names(fcast$residuals) <- names(fcast$fitted) <- NULL
     fcast$x <- ts(fcast$x)
     fcast$residuals <- ts(fcast$residuals)
     fcast$fitted <- ts(fcast$fitted)
     tsp(fcast$x) <- tsp(fcast$residuals) <- tsp(fcast$fitted) <- tspx
-  }
-  if (nl > 1) {
-    for (i in 2:nl) {
-      fcast$lower <- cbind(fcast$lower, out[[i]]$fit[, 2])
-      fcast$upper <- cbind(fcast$upper, out[[i]]$fit[, 3])
-    }
-  }
-  if (!is.null(tspx)) {
+    names(fcast$mean) <- NULL
+    rownames(fcast$lower) <- rownames(fcast$upper) <- NULL
     fcast$mean <- ts(
       fcast$mean,
       start = tspx[2] + 1 / tspx[3],
@@ -538,7 +478,6 @@ forecast.lm <- function(
   }
 
   if (!is.null(lambda)) {
-    #fcast$x <- InvBoxCox(fcast$x, lambda)
     fcast$mean <- InvBoxCox(fcast$mean, lambda, biasadj, fcast)
     fcast$lower <- InvBoxCox(fcast$lower, lambda)
     fcast$upper <- InvBoxCox(fcast$upper, lambda)
@@ -573,17 +512,15 @@ summary.tslm <- function(object, ...) {
 #' @seealso [stats::AIC()]
 #' @keywords models
 #' @examples
-#'
 #' y <- ts(rnorm(120, 0, 3) + 20 * sin(2 * pi * (1:120) / 12), frequency = 12)
 #' fit1 <- tslm(y ~ trend + season)
 #' fit2 <- tslm(y ~ season)
 #' CV(fit1)
 #' CV(fit2)
-#'
 #' @export
 CV <- function(obj) {
   if (!inherits(obj, "lm")) {
-    stop("This function is for objects of class lm")
+    stop("`obj` must be an `lm` object.")
   }
   n <- length(obj$residuals)
   k <- extractAIC(obj)[1] - 1 # number of predictors (constant removed)
@@ -591,7 +528,7 @@ CV <- function(obj) {
   aicc <- aic + 2 * (k + 2) * (k + 3) / (n - k - 3)
   bic <- aic + (k + 2) * (log(n) - 2)
   cv <- mean((residuals(obj) / (1 - hatvalues(obj)))^2, na.rm = TRUE)
-  adjr2 <- summary(obj)$adj
+  adjr2 <- summary(obj)$adj.r.squared
   out <- c(cv, aic, aicc, bic, adjr2)
   names(out) <- c("CV", "AIC", "AICc", "BIC", "AdjR2")
   out

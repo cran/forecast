@@ -41,12 +41,12 @@ test_that("tests for biasadj automatically set based on model fit", {
   expect_true(all.equal(forecast(fit), forecast(fit, biasadj = TRUE)))
 
   # bats
-  # fit <- bats(USAccDeaths, use.box.cox = TRUE, biasadj = TRUE)
-  # expect_true(all.equal(forecast(fit), forecast(fit, biasadj=TRUE)))
+  fit <- bats(USAccDeaths, use.box.cox = TRUE, biasadj = TRUE)
+  expect_equal(forecast(fit), forecast(fit, biasadj = TRUE))
 
   # tbats
-  # fit <- tbats(USAccDeaths, use.box.cox = TRUE, biasadj = TRUE)
-  # expect_true(all.equal(forecast(fit), forecast(fit, biasadj=TRUE)))
+  fit <- tbats(USAccDeaths, use.box.cox = TRUE, biasadj = TRUE)
+  expect_equal(forecast(fit), forecast(fit, biasadj = TRUE))
 })
 
 test_that("tests for automatic lambda selection in BoxCox transformation", {
@@ -69,4 +69,28 @@ test_that("tests for automatic lambda selection in BoxCox transformation", {
     biasadj = TRUE
   )
   expect_equal(as.numeric(fit$lambda), lambda_auto, tolerance = 1e-3)
+})
+
+test_that("InvBoxCox() adds no attributes to a single value", {
+  lambda <- structure(0.5, biasadj = TRUE)
+  x <- ts(5, start = 2000)
+  expect_identical(InvBoxCox(x, 0.5), ts(12.25, start = 2000))
+  expect_identical(InvBoxCox(x, lambda, TRUE, 1), ts(12.5, start = 2000))
+  expect_identical(InvBoxCox(5, lambda, TRUE, 1), 12.5)
+  expect_identical(InvBoxCox(5, structure(0.5, foo = 1)), 12.25)
+  expect_identical(InvBoxCox(5, c(lam = 0.5)), 12.25)
+})
+
+test_that("InvBoxCox() keeps the names of a series with several values", {
+  x <- ts(c(a = 1, b = 2))
+  expect_named(InvBoxCox(x, 0), c("a", "b"))
+})
+
+test_that("forecasts with h = 1 and lambda have no stray attributes", {
+  fc <- forecast(ets(Nile, "ANN", lambda = 0, biasadj = TRUE), h = 1)
+  expect_named(attributes(fc$mean), c("tsp", "class"), ignore.order = TRUE)
+  fc <- forecast(Arima(lynx, order = c(1, 0, 0), lambda = 0.5), h = 1)
+  expect_named(attributes(fc$mean), c("tsp", "class"), ignore.order = TRUE)
+  fc <- rwf(Nile, h = 1, lambda = 0, biasadj = TRUE)
+  expect_named(attributes(fc$mean), c("tsp", "class"), ignore.order = TRUE)
 })

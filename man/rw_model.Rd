@@ -34,11 +34,11 @@ Fit a generalized random walk with Gaussian errors (and optional drift) to a uni
 \details{
 The model assumes that
 
-\deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + epsilon[t]}
+\deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + c + epsilon[t]}
 
 where \eqn{p} is the lag parameter,
 \eqn{c} is the drift parameter, and
-\eqn{\varepsilon_t\sim N(0,\sigma^2)}{Y[t] ~ N(0, sigma^2)} are iid.
+\eqn{\varepsilon_t\sim N(0,\sigma^2)}{epsilon[t] ~ N(0, sigma^2)} are iid.
 
 The model without drift has \eqn{c=0}.
 In the model with drift, \eqn{c} is estimated
@@ -58,7 +58,7 @@ Forecast standard errors allow for uncertainty in estimating the drift parameter
 (unlike the corresponding forecasts obtained by fitting an ARIMA model
 directly).
 
-The generic accessor functions \code{\link[stats:fitted.values]{stats::fitted()}} and \code{\link[stats:residuals]{stats::residuals()}}
+The generic accessor functions \code{\link[stats:fitted]{stats::fitted()}} and \code{\link[stats:residuals]{stats::residuals()}}
 extract useful features of the object returned.
 }
 \examples{

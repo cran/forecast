@@ -11,9 +11,91 @@ test_that("tests for a ts with the seasonal component", {
   expect_identical(fit$arma, c(1L, 1L, 0L, 1L, 12L, 1L, 1L))
 })
 
+test_that("deprecated x argument still works", {
+  fit_y <- Arima(wineind, order = c(1, 0, 0))
+  fit_x <- Arima(x = wineind, order = c(1, 0, 0))
+  expect_equal(fit_x$coef, fit_y$coef)
+  expect_identical(fit_x$x, wineind)
+  expect_identical(fit_x$series, "wineind")
+})
+
+test_that("Arima() refit keeps the bias adjustment of the model", {
+  fit <- Arima(
+    AirPassengers,
+    order = c(0, 1, 1),
+    seasonal = c(0, 1, 1),
+    lambda = 0,
+    biasadj = TRUE
+  )
+  refit <- Arima(AirPassengers, model = fit)
+  expect_equal(fitted(refit), fitted(fit))
+  expect_equal(refit$lambda, fit$lambda)
+  refit <- Arima(AirPassengers, model = fit, biasadj = FALSE)
+  expect_identical(attr(refit$lambda, "biasadj"), FALSE)
+})
+
+test_that("Arima() prefers an explicit biasadj over the one stored on lambda", {
+  lambda <- structure(0, biasadj = TRUE)
+  fit <- Arima(AirPassengers, order = c(0, 1, 1), lambda = lambda)
+  expect_identical(attr(fit$lambda, "biasadj"), TRUE)
+  fit <- Arima(
+    AirPassengers,
+    order = c(0, 1, 1),
+    lambda = lambda,
+    biasadj = FALSE
+  )
+  expect_identical(attr(fit$lambda, "biasadj"), FALSE)
+})
+
 test_that("tests for ARIMA errors", {
   fit <- Arima(wineind, order = c(1, 1, 1), seasonal = c(0, 1, 1))
   expect_identical(residuals(fit, type = "regression"), wineind)
+})
+
+test_that("ARIMA errors use the caller's regressors for stats::arima() fits", {
+  xreg <- x <- rep(0:1, 50)
+  expected <- residuals(
+    Arima(WWWusage, order = c(1, 1, 0), xreg = xreg),
+    type = "regression"
+  )
+  fit <- stats::arima(WWWusage, order = c(1, 1, 0), xreg = xreg)
+  expect_equal(residuals(fit, type = "regression"), expected)
+  fit <- stats::arima(WWWusage, order = c(1, 1, 0), xreg = x)
+  expect_equal(residuals(fit, type = "regression"), expected)
+})
+
+test_that("ARIMA errors handle stats::arima() fits with a data frame xreg", {
+  df <- data.frame(a = rep(0:1, 50), b = sin(1:100))
+  expected <- residuals(
+    Arima(WWWusage, order = c(1, 1, 0), xreg = as.matrix(df)),
+    type = "regression"
+  )
+  fit <- stats::arima(WWWusage, order = c(1, 1, 0), xreg = df)
+  expect_equal(residuals(fit, type = "regression"), expected)
+})
+
+test_that("ARIMA errors handle stats::arima() fits with xreg = NULL", {
+  fit <- stats::arima(WWWusage, order = c(1, 1, 0), xreg = NULL)
+  expect_identical(residuals(fit, type = "regression"), WWWusage)
+})
+
+test_that("ARIMA errors fail clearly when the regressors can't be found", {
+  fit_arima <- function() {
+    z <- rep(0:1, 50)
+    stats::arima(WWWusage, order = c(1, 1, 0), xreg = z)
+  }
+  fit <- fit_arima()
+  expect_snapshot(error = TRUE, {
+    residuals(fit, type = "regression")
+  })
+  z <- 1:3
+  expect_snapshot(error = TRUE, {
+    residuals(fit, type = "regression")
+  })
+  z <- cbind(rep(0:1, 50), 1:100)
+  expect_snapshot(error = TRUE, {
+    residuals(fit, type = "regression")
+  })
 })
 
 test_that("tests for arimaorder", {
@@ -81,7 +163,7 @@ test_that("tests for forecast.Arima", {
     seasonal = c(0, 1, 1),
     method = "CSS"
   )
-  expect_warning(forecast.Arima(fit1, xreg = 1:10), "xreg not required")
+  expect_warning(forecast.Arima(fit1, xreg = 1:10), "`xreg` is ignored")
   expect_warning(forecast.Arima(fit1, include.drift = TRUE))
   expect_true(all.equal(
     forecast.Arima(fit1, bootstrap = TRUE, npaths = 100)$mean,
@@ -117,6 +199,8 @@ test_that("tests for forecast.Arima", {
   expect_error(forecast.Arima(fit4, xreg = matrix(rnorm(40), ncol = 2)))
   forecast.Arima(fit4, xreg = rnorm(20))$mean |>
     expect_length(20)
+  forecast.Arima(fit4, xreg = rnorm(20), bootstrap = TRUE, npaths = 100)$mean |>
+    expect_length(20)
 
   fit5 <- Arima(
     wineind[1:150],
@@ -137,6 +221,17 @@ test_that("tests for forecast.Arima", {
     lambda = 5
   )
   expect_false(identical(fit1$coef, fit6$coef))
+})
+
+test_that("forecast.Arima() warns once about unknown arguments", {
+  fit <- Arima(lh, order = c(1, 0, 0))
+  expect_snapshot(fc <- forecast(fit, h = 2, foo = 1, bar = 2))
+})
+
+test_that("forecast.Arima() drops the row names of xreg from the forecasts", {
+  fit <- Arima(lh, order = c(1, 0, 0), xreg = cbind(x = seq_along(lh)))
+  xreg <- matrix(49:50, dimnames = list(c("a", "b"), "x"))
+  expect_null(names(forecast(fit, xreg = xreg)$mean))
 })
 
 test_that("tests for search.arima", {
@@ -168,4 +263,10 @@ test_that("tests for forecast.ar()", {
 
 test_that("tests for as.character.Arima()", {
   expect_match(as.character(auto.arima(woolyrnq)), regexp = "ARIMA")
+})
+
+test_that("Arima() checks the class of model", {
+  expect_snapshot(Arima(lh, model = ets(lh)), error = TRUE)
+  fit <- stats::arima(lh, order = c(1, 0, 0))
+  expect_identical(coef(Arima(lh, model = fit)), coef(fit))
 })

@@ -4,11 +4,11 @@
 #'
 #' The model assumes that
 #'
-#' \deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + epsilon[t]}
+#' \deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + c + epsilon[t]}
 #'
 #' where \eqn{p} is the lag parameter,
 #' \eqn{c} is the drift parameter, and
-#' \eqn{\varepsilon_t\sim N(0,\sigma^2)}{Y[t] ~ N(0, sigma^2)} are iid.
+#' \eqn{\varepsilon_t\sim N(0,\sigma^2)}{epsilon[t] ~ N(0, sigma^2)} are iid.
 #'
 #' The model without drift has \eqn{c=0}.
 #' In the model with drift, \eqn{c} is estimated
@@ -48,6 +48,9 @@ rw_model <- function(
   lambda = NULL,
   biasadj = FALSE
 ) {
+  if (!is_count(lag)) {
+    stop("`lag` must be a positive integer.")
+  }
   seriesname <- deparse1(substitute(y))
   if (!is.ts(y)) {
     y <- as.ts(y)
@@ -55,7 +58,7 @@ rw_model <- function(
   dimy <- dim(y)
   if (!is.null(dimy) && dimy[2] > 1) {
     stop(
-      "Multivariate time series detected. This function is designed for univariate time series only."
+      "`y` must be a univariate time series."
     )
   }
   origy <- y
@@ -63,7 +66,7 @@ rw_model <- function(
     y <- BoxCox(y, lambda)
     lambda <- attr(y, "lambda")
     attr(lambda, "biasadj") <- biasadj
-}
+  }
 
   m <- frequency(y)
   # Complete missing values with lagged values
@@ -77,7 +80,7 @@ rw_model <- function(
   }
 
   fitted <- ts(
-    c(rep(NA, lag), head(fits, -lag)),
+    c(rep(NA_real_, lag), head(fits, -lag)),
     start = start(y),
     frequency = m
   )
@@ -98,7 +101,7 @@ rw_model <- function(
   }
 
   if (!is.null(lambda)) {
-    fitted <- InvBoxCox(fitted, lambda, biasadj, var(res))
+    fitted <- InvBoxCox(fitted, lambda, biasadj, var(res, na.rm = TRUE))
   }
 
   structure(
@@ -131,6 +134,7 @@ print.rw_model <- function(x, ...) {
     ))
   }
   cat(paste("Residual sd:", round(sqrt(x$sigma2), 4), "\n"))
+  invisible(x)
 }
 
 #' @export
@@ -142,8 +146,8 @@ fitted.rw_model <- function(object, ...) {
 #'
 #' Returns forecasts and prediction intervals for a generalized random walk model.
 #' [rwf()] is a convenience function that combines [rw_model()] and [forecast()].
-#' [naive()] is a wrapper to [rwf()] with `drift=FALSE` and `lag=1`, while
-#' [snaive()] is a wrapper to [rwf()] with `drift=FALSE` and `lag=frequency(y)`.
+#' [naive()] is a wrapper to [rwf()] with `drift = FALSE` and `lag = 1`, while
+#' [snaive()] is a wrapper to [rwf()] with `drift = FALSE` and `lag = frequency(y)`.
 #'
 #' @inherit rw_model details
 #' @param object An object of class `rw_model` returned by [rw_model()].
@@ -181,15 +185,15 @@ forecast.rw_model <- function(
   npaths = 5000,
   innov = NULL,
   lambda = object$lambda,
-  biasadj = FALSE,
+  biasadj = attr(lambda, "biasadj"),
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   lag <- object$par$lag
-  fullperiods <- (h - 1) / lag + 1
-  steps <- rep(1:fullperiods, rep(lag, fullperiods))[1:h]
+  steps <- ceiling(seq_len(h) / lag)
 
   # Point forecasts
-  fc <- rep(object$future, fullperiods)[1:h] + steps * object$par$drift
+  fc <- rep_len(object$future, h) + steps * object$par$drift
 
   # Intervals
   # Adjust prediction intervals to allow for drift coefficient standard error
@@ -197,8 +201,7 @@ forecast.rw_model <- function(
     (sum(!is.na(object$residuals)) - (object$par$drift != 0))
   se <- sqrt(mse * steps + (steps * object$par$drift.se)^2)
 
-  level <- getConfLevel(level, fan)
-  nconf <- length(level)
+  level <- get_conf_level(level, fan)
 
   if (simulate || bootstrap) {
     # Compute prediction intervals using simulations
@@ -206,22 +209,17 @@ forecast.rw_model <- function(
       object = object,
       h = h,
       level = level,
-      npaths =npaths,
+      npaths = npaths,
       bootstrap = bootstrap,
       innov = innov,
       lambda = lambda,
       ...
     )
-    lower <- hilo$lower
-    upper <- hilo$upper
   } else {
-    z <- qnorm(.5 + level / 200)
-    lower <- upper <- matrix(NA, nrow = h, ncol = nconf)
-    for (i in seq_len(nconf)) {
-      lower[, i] <- fc - z[i] * se
-      upper[, i] <- fc + z[i] * se
-    }
+    hilo <- normal_intervals(fc, se, level)
   }
+  lower <- hilo$lower
+  upper <- hilo$upper
 
   if (!is.null(lambda)) {
     fc <- InvBoxCox(fc, lambda, biasadj, se^2)
@@ -236,7 +234,6 @@ forecast.rw_model <- function(
   fc <- future_msts(object$x, fc)
   lower <- future_msts(object$x, lower)
   upper <- future_msts(object$x, upper)
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
 
   structure(
     list(
@@ -270,6 +267,7 @@ rwf <- function(
   ...,
   x = y
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   fit <- rw_model(
     x,
     lag = lag,
@@ -289,7 +287,7 @@ rwf <- function(
   )
 
   fc$model$call <- match.call()
-  fc$series <- deparse1(substitute(y))
+  fc$series <- yname
 
   if (drift) {
     fc$method <- "Random walk with drift"
@@ -312,6 +310,7 @@ naive <- function(
   ...,
   x = y
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   fc <- rwf(
     x,
     h = h,
@@ -323,7 +322,7 @@ naive <- function(
     ...
   )
   fc$model$call <- match.call()
-  fc$series <- deparse1(substitute(y))
+  fc$series <- yname
   fc$method <- "Naive method"
   fc
 }
@@ -332,7 +331,7 @@ naive <- function(
 #' @export
 snaive <- function(
   y,
-  h = 2 * frequency(x),
+  h = 2L * max(1L, round(frequency(x))),
   level = c(80, 95),
   fan = FALSE,
   lambda = NULL,
@@ -340,6 +339,7 @@ snaive <- function(
   ...,
   x = y
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   fc <- rwf(
     x,
     h = h,
@@ -348,10 +348,11 @@ snaive <- function(
     lambda = lambda,
     drift = FALSE,
     biasadj = biasadj,
-    lag = frequency(x)
+    lag = seasonal_period(x),
+    ...
   )
   fc$model$call <- match.call()
-  fc$series <- deparse1(substitute(y))
+  fc$series <- yname
   fc$method <- "Seasonal naive method"
   fc
 }

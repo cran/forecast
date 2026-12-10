@@ -3,8 +3,8 @@
 
 using namespace Rcpp;
 
-// [[Rcpp::export]]
-List calcBATS(const arma::mat& y,
+// [[Rcpp::export(rng = false)]]
+void calcBATS(const arma::mat& y,
               arma::mat& yHat,
               const arma::mat& wTranspose,
               const arma::mat& F,
@@ -16,15 +16,9 @@ List calcBATS(const arma::mat& y,
     e(0, t) = y(0, t) - yHat(0, t);
     x.col(t) = F * x.col(t - 1) + g * e(0, t);
   }
-
-  return List::create(
-    Named("y.hat") = yHat,
-    Named("e") = e,
-    Named("x") = x
-  );
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 void calcBATSFaster(const arma::mat& y,
                     arma::mat& yHat,
                     const arma::mat& wTranspose,
@@ -177,10 +171,9 @@ void calcBATSFaster(const arma::mat& y,
   }
 }
 
-// [[Rcpp::export]]
-arma::mat calcWTilda(arma::mat& wTildaTranspose, const arma::mat& D) {
+// [[Rcpp::export(rng = false)]]
+void calcWTilda(arma::mat& wTildaTranspose, const arma::mat& D) {
   for (arma::uword t = 1; t < wTildaTranspose.n_rows; t++) {
     wTildaTranspose.row(t) = wTildaTranspose.row(t - 1) * D;
   }
-  return wTildaTranspose;
 }

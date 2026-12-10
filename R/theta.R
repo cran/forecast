@@ -16,6 +16,7 @@
 #' package.
 #'
 #' @inheritParams ets
+#' @param type Type of seasonal decomposition. Either `"multiplicative"` (default) or `"additive"`.
 #' @return An object of class `theta_model`.
 #' @author Rob J Hyndman
 #' @seealso [thetaf()]
@@ -30,8 +31,15 @@
 #' nile_fit <- theta_model(Nile)
 #' forecast(nile_fit) |> autoplot()
 #' @export
-theta_model <- function(y, lambda = NULL, biasadj = FALSE) {
+theta_model <- function(
+  y,
+  lambda = NULL,
+  biasadj = FALSE,
+  type = c("multiplicative", "additive")
+) {
+  type <- match.arg(type)
   series <- deparse1(substitute(y))
+  y <- as.ts(y)
   n <- length(y)
   origy <- y
 
@@ -50,9 +58,11 @@ theta_model <- function(y, lambda = NULL, biasadj = FALSE) {
     seasonal <- FALSE
   }
   if (seasonal) {
-    decomp <- decompose(y, type = "multiplicative")
-    if (any(abs(seasonal(decomp)) < 1e-4)) {
-      warning("Seasonal indexes close to zero. Using non-seasonal Theta method")
+    decomp <- decompose(y, type = type)
+    if (type == "multiplicative" && any(abs(seasonal(decomp)) < 1e-4)) {
+      warning(
+        "Seasonal indexes close to zero, using the non-seasonal Theta method."
+      )
       seasonal <- FALSE
     } else {
       y <- seasadj(decomp)
@@ -68,11 +78,14 @@ theta_model <- function(y, lambda = NULL, biasadj = FALSE) {
   fitted <- fitted(ses_model)
   res <- y - fitted
   if (seasonal) {
-    fitted <- fitted * seas_component
+    if (type == "multiplicative") {
+      fitted <- fitted * seas_component
+    } else {
+      fitted <- fitted + seas_component
+    }
   }
   if (!is.null(lambda)) {
-    fitted <- InvBoxCox(fitted, lambda, biasadj, var(res))
-    res <- y - fitted
+    fitted <- InvBoxCox(fitted, lambda, biasadj, var(res, na.rm = TRUE))
   }
 
   # Return results
@@ -87,6 +100,7 @@ theta_model <- function(y, lambda = NULL, biasadj = FALSE) {
       fitted = fitted,
       residuals = origy - fitted,
       seas_component = if (seasonal) tail(seas_component, m) else NULL,
+      type = type,
       lambda = lambda,
       call = match.call()
     ),
@@ -104,7 +118,7 @@ print.theta_model <- function(
   cat(x$series, "\n")
   cat("Call:", deparse(x$call), "\n")
   if (!is.null(x$seas_component)) {
-    cat("Deseasonalized\n")
+    cat("Deseasonalized (", x$type, ")\n", sep = "")
   }
   cat("  alpha:", format(x$alpha, digits = digits), "\n")
   cat("  drift:", format(x$drift, digits = digits), "\n")
@@ -112,7 +126,7 @@ print.theta_model <- function(
   invisible(x)
 }
 
-#' Theta method forecasts.
+#' Theta method forecasts
 #'
 #' Returns forecasts and prediction intervals for a theta method forecast.
 #' `thetaf()` is a convenience function that combines `theta_model()` and
@@ -130,6 +144,8 @@ print.theta_model <- function(
 #'
 #' @param object An object of class `theta_model` created by [theta_model()].
 #' @inheritParams ses
+#' @param ... Other arguments, currently ignored.
+#' @param type Type of seasonal decomposition. Either `"multiplicative"` (default) or `"additive"`.
 #' @return An object of class `forecast`.
 #' @inheritSection forecast.ts forecast class
 #' @author Rob J Hyndman
@@ -151,35 +167,37 @@ forecast.theta_model <- function(
   level = c(80, 95),
   fan = FALSE,
   lambda = object$lambda,
-  biasadj = FALSE,
+  biasadj = attr(lambda, "biasadj"),
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   # Check inputs
-  level <- getConfLevel(level, fan)
+  level <- get_conf_level(level, fan)
   seasonal <- !is.null(object$seas_component)
   m <- frequency(object$y)
   n <- length(object$y)
 
-  fcast <- forecast(object$ses_model, h = h, level = level, fan = fan, ...)
+  fcast <- forecast(object$ses_model, h = h, PI = FALSE)
+  fcast$level <- level
   fcast$mean <- fcast$mean +
-    object$drift * (seq(h) - 1 + (1 - (1 - object$alpha)^n) / object$alpha)
+    object$drift * (seq_len(h) - 1 + (1 - (1 - object$alpha)^n) / object$alpha)
 
   # Reseasonalize
   if (seasonal) {
-    fcast$mean <- fcast$mean *
-      rep(object$seas_component, trunc(1 + h / m))[seq(h)]
+    seas_h <- rep(object$seas_component, trunc(1 + h / m))[seq_len(h)]
+    if (object$type == "multiplicative") {
+      fcast$mean <- fcast$mean * seas_h
+    } else {
+      fcast$mean <- fcast$mean + seas_h
+    }
   }
 
   # Find prediction intervals
   fcast.se <- sqrt(object$sigma2) * sqrt((0:(h - 1)) * object$alpha^2 + 1)
-  nconf <- length(level)
-  fcast$lower <- fcast$upper <- ts(matrix(NA, nrow = h, ncol = nconf))
+  hilo <- normal_intervals(fcast$mean, fcast.se, level)
+  fcast$lower <- ts(hilo$lower)
+  fcast$upper <- ts(hilo$upper)
   tsp(fcast$lower) <- tsp(fcast$upper) <- tsp(fcast$mean)
-  for (i in seq_len(nconf)) {
-    zt <- -qnorm(0.5 - level[i] / 200)
-    fcast$lower[, i] <- fcast$mean - zt * fcast.se
-    fcast$upper[, i] <- fcast$mean + zt * fcast.se
-  }
 
   # Back transform
   if (!is.null(lambda)) {
@@ -206,9 +224,17 @@ thetaf <- function(
   fan = FALSE,
   lambda = NULL,
   biasadj = FALSE,
+  type = c("multiplicative", "additive"),
   x = y,
   ...
 ) {
-  fit <- theta_model(x, lambda = lambda, biasadj = biasadj)
+  if (missing(x)) {
+    yname <- deparse1(substitute(y))
+  } else {
+    yname <- deparse1(substitute(x))
+    y <- x
+  }
+  fit <- theta_model(x, lambda = lambda, biasadj = biasadj, type = type)
+  fit$series <- yname
   forecast(fit, h = h, level = level, fan = fan, ...)
 }

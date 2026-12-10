@@ -17,7 +17,7 @@
   npaths = 5000,
   innov = NULL,
   lambda = object$lambda,
-  biasadj = FALSE,
+  biasadj = attr(lambda, "biasadj"),
   ...
 )
 
@@ -47,7 +47,7 @@ naive(
 
 snaive(
   y,
-  h = 2 * frequency(x),
+  h = 2L * max(1L, round(frequency(x))),
   level = c(80, 95),
   fan = FALSE,
   lambda = NULL,
@@ -108,17 +108,17 @@ An object of class \code{forecast}.
 \description{
 Returns forecasts and prediction intervals for a generalized random walk model.
 \code{\link[=rwf]{rwf()}} is a convenience function that combines \code{\link[=rw_model]{rw_model()}} and \code{\link[=forecast]{forecast()}}.
-\code{\link[=naive]{naive()}} is a wrapper to \code{\link[=rwf]{rwf()}} with \code{drift=FALSE} and \code{lag=1}, while
-\code{\link[=snaive]{snaive()}} is a wrapper to \code{\link[=rwf]{rwf()}} with \code{drift=FALSE} and \code{lag=frequency(y)}.
+\code{\link[=naive]{naive()}} is a wrapper to \code{\link[=rwf]{rwf()}} with \code{drift = FALSE} and \code{lag = 1}, while
+\code{\link[=snaive]{snaive()}} is a wrapper to \code{\link[=rwf]{rwf()}} with \code{drift = FALSE} and \code{lag = frequency(y)}.
 }
 \details{
 The model assumes that
 
-\deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + epsilon[t]}
+\deqn{Y_t = Y_{t-p} + c + \varepsilon_{t}}{Y[t] = Y[t-p] + c + epsilon[t]}
 
 where \eqn{p} is the lag parameter,
 \eqn{c} is the drift parameter, and
-\eqn{\varepsilon_t\sim N(0,\sigma^2)}{Y[t] ~ N(0, sigma^2)} are iid.
+\eqn{\varepsilon_t\sim N(0,\sigma^2)}{epsilon[t] ~ N(0, sigma^2)} are iid.
 
 The model without drift has \eqn{c=0}.
 In the model with drift, \eqn{c} is estimated
@@ -138,7 +138,7 @@ Forecast standard errors allow for uncertainty in estimating the drift parameter
 (unlike the corresponding forecasts obtained by fitting an ARIMA model
 directly).
 
-The generic accessor functions \code{\link[stats:fitted.values]{stats::fitted()}} and \code{\link[stats:residuals]{stats::residuals()}}
+The generic accessor functions \code{\link[stats:fitted]{stats::fitted()}} and \code{\link[stats:residuals]{stats::residuals()}}
 extract useful features of the object returned.
 }
 \section{forecast class}{

@@ -3,7 +3,7 @@
 
 using namespace Rcpp;
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 void updateTBATSGammaBold(NumericMatrix &gammaBold,
                           const IntegerVector &kVector,
                           const NumericVector &gammaOne,
@@ -21,7 +21,7 @@ void updateTBATSGammaBold(NumericMatrix &gammaBold,
   }
 }
 
-// [[Rcpp::export]]
+// [[Rcpp::export(rng = false)]]
 void updateTBATSGMatrix(arma::mat &g,
                         const Nullable<arma::mat> &gammaBold,
                         double alpha,
@@ -35,7 +35,7 @@ void updateTBATSGMatrix(arma::mat &g,
   }
 
   if (gammaBold.isNotNull()) {
-    arma::mat gb = as<arma::mat>(gammaBold);
+    const arma::mat gb = as<arma::mat>(gammaBold);
     g.submat(adjBeta + 1, 0, adjBeta + gb.n_cols, 0) = gb.t();
   }
 }

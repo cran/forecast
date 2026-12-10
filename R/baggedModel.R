@@ -5,14 +5,14 @@
 #' The bagged model forecasting method.
 #'
 #' This function implements the bagged model forecasting method described in
-#' Bergmeir et al. By default, the [ets()] function is applied to all
+#' Bergmeir et al. (2016). By default, the [ets()] function is applied to all
 #' bootstrapped series. Base models other than [ets()] can be given by the
 #' parameter `fn`. Using the default parameters, the function
 #' [bld.mbb.bootstrap()] is used to calculate the bootstrapped series
 #' with the Box-Cox and Loess-based decomposition (BLD) bootstrap. The function
 #' [forecast.baggedModel()] can then be used to calculate forecasts.
 #'
-#' `baggedETS` is a wrapper for `baggedModel`, setting `fn` to "ets".
+#' `baggedETS` is a wrapper for `baggedModel`, setting `fn` to [ets()].
 #' This function is included for backwards compatibility only, and may be
 #' deprecated in the future.
 #'
@@ -44,7 +44,6 @@
 #' fit <- baggedModel(WWWusage)
 #' fcast <- forecast(fit)
 #' plot(fcast)
-#'
 #' @export
 baggedModel <- function(
   y,
@@ -54,18 +53,17 @@ baggedModel <- function(
 ) {
   # Add package info in case forecast not loaded
   if (!is.function(fn)) {
-    warning(
-      "Using character specification for `fn` is deprecated. Please use `fn = ",
-      match.arg(fn, c("ets", "auto.arima")),
-      "`."
+    fn <- match.arg(fn, c("ets", "auto.arima"))
+    .Deprecated(
+      msg = sprintf(
+        "Using character specification for `fn` is deprecated. Use `fn = %s` instead.",
+        fn
+      )
     )
-    fn <- utils::getFromNamespace(
-      match.arg(fn, c("ets", "auto.arima")),
-      "forecast"
-    )
+    fn <- utils::getFromNamespace(fn, "forecast")
   }
 
-  mod_boot <- lapply(bootstrapped_series, function(x) fn(x, ...))
+  mod_boot <- lapply(bootstrapped_series, \(x) fn(x, ...))
 
   # Return results
   out <- list()
@@ -122,12 +120,11 @@ baggedETS <- function(y, bootstrapped_series = bld.mbb.bootstrap(y, 100), ...) {
 #' plot(fcast)
 #'
 #' \dontrun{
-#' fit2 <- baggedModel(WWWusage, fn = "auto.arima")
+#' fit2 <- baggedModel(WWWusage, fn = auto.arima)
 #' fcast2 <- forecast(fit2)
 #' plot(fcast2)
 #' accuracy(fcast2)
 #' }
-#'
 #' @export
 forecast.baggedModel <- function(
   object,
@@ -168,9 +165,10 @@ forecast.baggedModel <- function(
     start = start.f
   )
   out$median <- ts(apply(forecasts_boot, 1, median))
-  out$lower <- ts(apply(forecasts_boot, 1, min))
-  out$upper <- ts(apply(forecasts_boot, 1, max))
   out$level <- 100
+  out$lower <- ts(as.matrix(apply(forecasts_boot, 1, min)))
+  out$upper <- ts(as.matrix(apply(forecasts_boot, 1, max)))
+  colnames(out$lower) <- colnames(out$upper) <- paste0(out$level, "%")
 
   tsp(out$median) <- tsp(out$lower) <- tsp(out$upper) <- tsp(out$mean)
 
@@ -178,37 +176,12 @@ forecast.baggedModel <- function(
   out
 }
 
-# fitted.baggedModel <- function(object, h=1, accum_func=mean, ...){
-#
-#  fitted_boot <- lapply(object$models, fitted, h)
-#  fitted_boot <- as.matrix(as.data.frame(fitted_boot))
-#  fitted_boot <- apply(fitted_boot, 2, accum_func)
-#  fitted_boot
-# }
-
-# residuals.baggedModel <- function(object, h=1, ...){
-#
-#  residuals_boot <- lapply(object$models, residuals, h)
-#  residuals_boot <- as.matrix(as.data.frame(residuals_boot))
-#  residuals_boot
-#
-#  #Alternative implementation:
-#  #object$x - fitted(object, h)
-# }
-
 #' @export
-print.baggedModel <- function(
-  x,
-  digits = max(3, getOption("digits") - 3),
-  ...
-) {
+print.baggedModel <- function(x, ...) {
   cat("Series:", x$series, "\n")
   cat("Model: ", x$method, "\n")
   cat("Call:   ")
   print(x$call)
-
-  # print(x$model)
-  # cat("\nsigma^2 estimated as ", format(mean(residuals(x)^2,na.rm=TRUE), digits = digits), "\n", sep = "")
 
   invisible(x)
 }

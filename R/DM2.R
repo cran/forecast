@@ -42,11 +42,10 @@
 #' 253-263.
 #'
 #' Harvey, D., Leybourne, S., & Newbold, P. (1997). Testing the equality of
-#' prediction mean squared errors. \emph{International Journal of forecasting},
+#' prediction mean squared errors. \emph{International Journal of Forecasting},
 #' \bold{13}(2), 281-291.
 #' @keywords htest ts
 #' @examples
-#'
 #' # Test on in-sample one-step forecasts
 #' f1 <- ets(WWWusage)
 #' f2 <- auto.arima(WWWusage)
@@ -75,14 +74,15 @@ dm.test <- function(
   alternative <- match.arg(alternative)
   varestimator <- match.arg(varestimator)
 
+  if (!is_count(h)) {
+    stop("`h` must be a positive integer.")
+  }
   h <- as.integer(h)
-  if (h < 1L) {
-    stop("h must be at least 1")
-  }
-  if (h > length(e1)) {
-    stop("h cannot be longer than the number of forecast errors")
-  }
   d <- c(abs(e1))^power - c(abs(e2))^power
+  n <- sum(!is.na(d))
+  if (h > n) {
+    stop("`h` can't be longer than the number of forecast errors.")
+  }
   d.cov <- acf(
     d,
     na.action = na.omit,
@@ -90,30 +90,29 @@ dm.test <- function(
     type = "covariance",
     plot = FALSE
   )$acf[,, 1]
-  n <- length(d)
 
   if (varestimator == "acf" || h == 1L) {
     # Original estimator
-    d.var <- sum(c(d.cov[1], 2 * d.cov[-1])) / n
+    d.var <- (d.cov[1] + 2 * sum(d.cov[-1])) / n
   } else {
     # varestimator == "bartlett"
     # Using Bartlett weights to ensure a positive estimate of long-run-variance
-    d.var <- sum(c(d.cov[1], 2 * (1 - seq_len(h - 1) / h) * d.cov[-1])) / n
+    d.var <- (d.cov[1] + 2 * sum((1 - seq_len(h - 1) / h) * d.cov[-1])) / n
   }
   dv <- d.var
 
   if (dv > 0) {
     STATISTIC <- mean(d, na.rm = TRUE) / sqrt(dv)
   } else if (h == 1) {
-    stop("Variance of DM statistic is zero")
+    stop("Variance of DM statistic is zero.")
   } else {
     warning(
-      "Variance is negative. Try varestimator = bartlett. Proceeding with horizon h=1."
+      "Variance is negative, proceeding with horizon `h = 1`. Try `varestimator = \"bartlett\"`."
     )
     return(dm.test(e1, e2, alternative, h = 1, power, varestimator))
   }
 
-  k <- ((n + 1 - 2 * h + (h / n) * (h - 1)) / n)^(1 / 2)
+  k <- sqrt((n + 1 - 2 * h + (h / n) * (h - 1)) / n)
   STATISTIC <- STATISTIC * k
   names(STATISTIC) <- "DM"
   PVAL <- switch(
@@ -136,8 +135,4 @@ dm.test <- function(
     ),
     class = "htest"
   )
-}
-
-is.htest <- function(x) {
-  inherits(x, "htest")
 }

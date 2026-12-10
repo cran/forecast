@@ -93,7 +93,6 @@
 #'
 #' ## Apply fitted model to later data, including all optional arguments
 #' fit2 <- nnetar(window(lynx, start = 1921), model = fit)
-#'
 #' @export
 nnetar <- function(
   y,
@@ -112,28 +111,32 @@ nnetar <- function(
   ...
 ) {
   useoldmodel <- FALSE
-  yname <- deparse1(substitute(y))
+  if (missing(x)) {
+    yname <- deparse1(substitute(y))
+  } else {
+    yname <- deparse1(substitute(x))
+    y <- x
+  }
   if (!is.null(model)) {
     # Use previously fitted model
     useoldmodel <- TRUE
     # Check for conflicts between new and old data:
     # Check model class
     if (!is.nnetar(model)) {
-      stop("Model must be a nnetar object")
+      stop("`model` must be the output of a previous call to `nnetar()`.")
     }
     # Check new data
-    m <- max(round(frequency(model$x)), 1L)
-    minlength <- max(c(model$p, model$P * m)) + 1
+    m <- seasonal_period(model$x)
+    minlength <- max(model$p, model$P * m) + 1
     if (length(x) < minlength) {
-      stop(paste(
-        "Series must be at least of length",
-        minlength,
-        "to use fitted model"
+      stop(sprintf(
+        "`y` must have at least %d observations to use the fitted `model`.",
+        minlength
       ))
     }
     if (tsp(as.ts(x))[3] != m) {
-      warning(paste(
-        "Data frequency doesn't match fitted model, coercing to frequency =",
+      warning(sprintf(
+        "Data frequency doesn't match the fitted model, coercing to `frequency = %d`.",
         m
       ))
       x <- ts(x, frequency = m)
@@ -141,10 +144,14 @@ nnetar <- function(
     # Check xreg
     if (!is.null(model$xreg)) {
       if (is.null(xreg)) {
-        stop("No external regressors provided")
+        stop(
+          "`xreg` must be supplied as the model was fitted with external regressors."
+        )
       }
       if (NCOL(xreg) != NCOL(model$xreg)) {
-        stop("Number of external regressors does not match fitted model")
+        stop(
+          "`xreg` must have the same number of columns as the regressors in the fitted model."
+        )
       }
     }
     # Update parameters with previous model
@@ -153,7 +160,7 @@ nnetar <- function(
     p <- model$p
     P <- model$P
     if (p == 0 && P == 0) {
-      stop("Both p = 0 and P = 0 in supplied 'model' object")
+      stop("Both `p` and `P` are 0 in the supplied `model`.")
     }
     if (P > 0) {
       lags <- sort(unique(c(seq_len(p), m * (seq_len(P)))))
@@ -166,13 +173,13 @@ nnetar <- function(
   } else {
     # when not using an old model
     if (length(y) < 3) {
-      stop("Not enough data to fit a model")
+      stop("Not enough data to fit the model.")
     }
     # Check for constant data in time series
     constant_data <- is.constant(na.interp(x))
     if (constant_data) {
       warning(
-        "Constant data, setting p=1, P=0, lambda=NULL, scale.inputs=FALSE"
+        "Constant data, setting `p = 1`, `P = 0`, `lambda = NULL` and `scale.inputs = FALSE`."
       )
       scale.inputs <- FALSE
       lambda <- NULL
@@ -185,7 +192,7 @@ nnetar <- function(
         is.constant(na.interp(x))
       }))
       if (constant_xreg) {
-        warning("Constant xreg column, setting scale.inputs=FALSE")
+        warning("Constant `xreg` column, setting `scale.inputs = FALSE`.")
         scale.inputs <- FALSE
       }
     }
@@ -193,7 +200,7 @@ nnetar <- function(
 
   # Check for NAs in x
   if (anyNA(x)) {
-    warning("Missing values in x, omitting rows")
+    warning("Missing values in `y`, omitting rows.")
   }
 
   # Transform data
@@ -232,11 +239,11 @@ nnetar <- function(
   if (!is.null(xreg)) {
     xxreg <- xreg <- as.matrix(xreg)
     if (length(x) != NROW(xreg)) {
-      stop("Number of rows in xreg does not match series length")
+      stop("`xreg` must have the same number of rows as the length of `y`.")
     }
     # Check for NAs in xreg
     if (anyNA(xreg)) {
-      warning("Missing values in xreg, omitting rows")
+      warning("Missing values in `xreg`, omitting rows.")
     }
     # Scale xreg
     if (scale.inputs) {
@@ -255,7 +262,7 @@ nnetar <- function(
   # Set up lagged matrix
   n <- length(xx)
   xx <- as.ts(xx)
-  m <- max(round(frequency(xx)), 1L)
+  m <- seasonal_period(xx)
   if (!useoldmodel) {
     if (m == 1) {
       if (missing(p)) {
@@ -265,17 +272,17 @@ nnetar <- function(
       # argument is 0, but issue a warning
       if (p == 0) {
         warning(
-          "Cannot set p = 0 for non-seasonal data; using default calculation for p"
+          "Can't set `p = 0` for non-seasonal data, using the default calculation for `p`."
         )
         p <- max(length(ar(na.interp(xx))$ar), 1)
       }
       if (p >= n) {
-        warning("Reducing number of lagged inputs due to short series")
+        warning("Reducing number of lagged inputs due to short series.")
         p <- n - 1
       }
       lags <- seq_len(p)
       if (P > 1) {
-        warning("Non-seasonal data, ignoring seasonal lags")
+        warning("Non-seasonal data, ignoring seasonal lags.")
       }
       P <- 0
     } else {
@@ -288,10 +295,10 @@ nnetar <- function(
         p <- max(length(ar(x.sa)$ar), 1)
       }
       if (p == 0 && P == 0) {
-        stop("'p' and 'P' cannot both be zero")
+        stop("`p` and `P` can't both be zero.")
       }
       if (p >= n) {
-        warning("Reducing number of lagged inputs due to short series")
+        warning("Reducing number of lagged inputs due to short series.")
         p <- n - 1
       }
       if (P > 0 && n >= m * P + 2) {
@@ -299,7 +306,7 @@ nnetar <- function(
       } else {
         lags <- seq_len(p)
         if (P > 0) {
-          warning("Series too short for seasonal lags")
+          warning("Series too short for seasonal lags.")
           P <- 0
         }
       }
@@ -314,16 +321,14 @@ nnetar <- function(
   }
   # Add xreg into lagged matrix
   lags.X <- cbind(lags.X, xxreg[-(1:maxlag), , drop = FALSE])
-  if (is.null(size)) {
-    size <- round((NCOL(lags.X) + 1) / 2)
-  }
+  size <- size %||% round((NCOL(lags.X) + 1) / 2)
   # Remove missing values if present
   j <- complete.cases(lags.X, y)
   ## Remove values not in subset
   j <- j & xsub[-(1:maxlag)]
   ## Stop if there's no data to fit (e.g. due to NAs or NaNs)
   if (NROW(lags.X[j, , drop = FALSE]) == 0) {
-    stop("No data to fit (possibly due to NA or NaN)")
+    stop("No data to fit (possibly due to `NA` or `NaN`).")
   }
   ## Fit average ANN.
   if (useoldmodel) {
@@ -409,9 +414,7 @@ avnnet <- function(
   ...
 ) {
   if (parallel) {
-    if (is.null(num.cores)) {
-      num.cores <- detectCores()
-    }
+    num.cores <- num.cores %||% detectCores()
     cl <- makeCluster(num.cores)
     on.exit(stopCluster(cl), add = TRUE)
     mods <- parLapply(cl, seq_len(repeats), function(i) {
@@ -437,9 +440,7 @@ oldmodel_avnnet <- function(x, y, size, model, parallel, num.cores) {
   args$maxit <- 0
 
   if (parallel) {
-    if (is.null(num.cores)) {
-      num.cores <- detectCores()
-    }
+    num.cores <- num.cores %||% detectCores()
     cl <- makeCluster(num.cores)
     on.exit(stopCluster(cl), add = TRUE)
     mods <- parLapply(cl, seq_len(repeats), function(i) {
@@ -459,8 +460,9 @@ oldmodel_avnnet <- function(x, y, size, model, parallel, num.cores) {
 
 #' @export
 print.nnetarmodels <- function(x, ...) {
-  cat(paste("\nAverage of", length(x), "networks, each of which is\n"))
+  cat("\nAverage of", length(x), "networks, each of which is\n")
   print(x[[1]])
+  invisible(x)
 }
 
 
@@ -509,7 +511,6 @@ print.nnetarmodels <- function(x, ...) {
 #' fcast3 <- forecast(fit, h = 20, PI = TRUE, npaths = 100, innov = myinnovs)
 #' plot(fcast3)
 #' }
-#'
 #' @export
 forecast.nnetar <- function(
   object,
@@ -526,26 +527,30 @@ forecast.nnetar <- function(
 ) {
   out <- object
   tspx <- tsp(out$x)
-  level <- getConfLevel(level, fan)
+  level <- get_conf_level(level, fan)
   # Check if xreg was used in fitted model
   if (is.null(object$xreg)) {
     if (!is.null(xreg)) {
       warning(
-        "External regressors were not used in fitted model, xreg will be ignored"
+        "`xreg` is ignored as the model was fitted without external regressors."
       )
     }
     xreg <- NULL
   } else {
     if (is.null(xreg)) {
-      stop("No external regressors provided")
+      stop(
+        "`xreg` must be supplied as the model was fitted with external regressors."
+      )
     }
     xreg <- as.matrix(xreg)
     if (NCOL(xreg) != NCOL(object$xreg)) {
-      stop("Number of external regressors does not match fitted model")
+      stop(
+        "`xreg` must have the same number of columns as the regressors in the fitted model."
+      )
     }
     if (!identical(colnames(xreg), colnames(object$xreg))) {
       warning(
-        "xreg contains different column names from the xreg used in training. Please check that the regressors are in the same order."
+        "`xreg` has different column names from the regressors used in training. Check that the regressors are in the same order."
       )
     }
     h <- NROW(xreg)
@@ -579,7 +584,12 @@ forecast.nnetar <- function(
     if (anyNA(newdata)) {
       fcast[i] <- NA_real_
     } else {
-      fcast[i] <- mean(vapply(object$model, predict, numeric(1), newdata = newdata))
+      fcast[i] <- mean(vapply(
+        object$model,
+        predict,
+        numeric(1),
+        newdata = newdata
+      ))
     }
     flag <- c(fcast[i], flag[-maxlag])
   }
@@ -635,7 +645,6 @@ fitted.nnetar <- function(object, h = 1, ...) {
 print.nnetar <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   cat("Series:", x$series, "\n")
   cat("Model: ", x$method, "\n")
-  # cat("  one hidden layer with",x$size,"nodes\n")
   cat("Call:   ")
   print(x$call)
   print(x$model)

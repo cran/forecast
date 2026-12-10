@@ -34,12 +34,11 @@ Returns an object of class \code{ggplot}.
 }
 \description{
 Produces a ggplot object of seasonally decomposed time series for objects of
-class \code{stl} (created with \code{\link[stats:stl]{stats::stl()}}, class \code{seas} (created with
+class \code{stl} (created with \code{\link[stats:stl]{stats::stl()}}), class \code{seas} (created with
 \code{\link[seasonal:seas]{seasonal::seas()}}), or class \code{decomposed.ts} (created with
 \code{\link[stats:decompose]{stats::decompose()}}).
 }
 \examples{
-
 library(ggplot2)
 co2 |>
   decompose() |>
@@ -51,11 +50,10 @@ nottem |>
 library(seasonal)
 seas(USAccDeaths) |> autoplot()
 }
-
 }
 \seealso{
 \code{\link[seasonal:seas]{seasonal::seas()}}, \code{\link[stats:stl]{stats::stl()}}, \code{\link[stats:decompose]{stats::decompose()}},
-\code{\link[stats:StructTS]{stats::StructTS()}}, \code{\link[stats:stlmethods]{stats::plot.stl()}}.
+\code{\link[stats:StructTS]{stats::StructTS()}}, \code{\link[stats:plot.stl]{stats::plot.stl()}}.
 }
 \author{
 Mitchell O'Hara-Wild

@@ -6,6 +6,14 @@ test_that("rw_model works", {
   expect_length(residuals(fit), length(gold))
 })
 
+test_that("forecast.rw_model orders the intervals by level", {
+  fc <- naive(gold, h = 3)
+  fc_rev <- naive(gold, h = 3, level = c(95, 80))
+  expect_identical(fc_rev$level, c(80, 95))
+  expect_identical(fc_rev$lower, fc$lower)
+  expect_identical(fc_rev$upper, fc$upper)
+})
+
 test_that("rw_model with drift", {
   fit <- rw_model(gold, drift = TRUE)
   expect_true(fit$par$includedrift)
@@ -13,7 +21,7 @@ test_that("rw_model with drift", {
 })
 
 test_that("rw_model rejects multivariate ts", {
-  expect_error(rw_model(ts(matrix(1:10, ncol = 2))), "Multivariate")
+  expect_error(rw_model(ts(matrix(1:10, ncol = 2))), "univariate")
 })
 
 test_that("forecast.rw_model works", {
@@ -53,4 +61,29 @@ test_that("rwf with lambda", {
   fc <- rwf(gold, h = 10, lambda = 0)
   expect_s3_class(fc, "forecast")
   expect_false(is.null(fc$lambda))
+})
+
+test_that("rw_model with biasadj", {
+  fit1 <- rw_model(wineind, lambda = 0, biasadj = FALSE)
+  fit2 <- rw_model(wineind, lambda = 0, biasadj = TRUE)
+  expect_identical(is.na(fitted(fit2)), is.na(fitted(fit1)))
+  expect_all_true(fitted(fit2)[-1] > fitted(fit1)[-1])
+})
+
+test_that("forecast.rw_model with biasadj", {
+  fit1 <- rw_model(wineind, lambda = 0, biasadj = FALSE)
+  fit2 <- rw_model(wineind, lambda = 0, biasadj = TRUE)
+  expect_all_true(
+    as.numeric(forecast(fit2)$mean) > as.numeric(forecast(fit1)$mean)
+  )
+  expect_identical(
+    forecast(fit2)$mean,
+    rwf(wineind, lambda = 0, biasadj = TRUE)$mean
+  )
+})
+
+test_that("rwf(), naive() and snaive() keep series name with deprecated x argument", {
+  expect_identical(rwf(x = USAccDeaths)$series, "USAccDeaths")
+  expect_identical(naive(x = USAccDeaths)$series, "USAccDeaths")
+  expect_identical(snaive(x = USAccDeaths)$series, "USAccDeaths")
 })

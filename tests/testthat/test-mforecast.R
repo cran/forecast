@@ -43,7 +43,7 @@ test_that("tests for mlmsplit()", {
   expect_identical(fit2$rank, fit4$rank)
   expect_equal(fit1$fitted.values, fit3$fitted.values)
   expect_equal(fit2$fitted.values, fit4$fitted.values)
-  expect_error(mlmsplit(fit), "Must select lm")
+  expect_error(mlmsplit(fit), "`index` must be a single integer")
 })
 
 test_that("tests for forecast.mlm()", {
@@ -52,6 +52,13 @@ test_that("tests for forecast.mlm()", {
   fit2 <- lm(mv_y[, 1] ~ v_x)
   fcast2 <- forecast(fit2, newdata = data.frame(v_x = 30))
   expect_equal(fcast$forecast[[1]]$residuals, fcast2$residuals)
+})
+
+test_that("forecast.mlm() uses the correct trend for functions of trend", {
+  fit <- tslm(cbind(mdeaths, fdeaths) ~ I(trend^2))
+  fcast <- forecast(fit, h = 3)
+  fcast1 <- forecast(tslm(mdeaths ~ I(trend^2)), h = 3)
+  expect_equal(fcast$forecast$mdeaths$mean, fcast1$mean)
 })
 
 test_that("tests for forecast.mts()", {

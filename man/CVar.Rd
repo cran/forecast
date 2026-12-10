@@ -38,7 +38,7 @@ fold, plus other summary information computed across folds.
 \description{
 \code{CVar} computes the errors obtained by applying an autoregressive
 modelling function to subsets of the time series \code{y} using k-fold
-cross-validation as described in Bergmeir, Hyndman and Koo (2015). It also
+cross-validation as described in Bergmeir, Hyndman and Koo (2018). It also
 applies a Ljung-Box test to the residuals. If this test is significant
 (see returned pvalue), there is serial correlation in the residuals and the
 model can be considered to be underfitting the data. In this case, the
@@ -46,7 +46,6 @@ cross-validated errors can underestimate the generalization error and should
 not be used.
 }
 \examples{
-
 modelcv <- CVar(lynx, k = 5, lambda = 0.15)
 print(modelcv)
 print(modelcv$fold1)
@@ -56,11 +55,11 @@ autoplot(lynx, series = "Data") +
   autolayer(modelcv$testfit, series = "Fits") +
   autolayer(modelcv$residuals, series = "Residuals")
 ggAcf(modelcv$residuals)
-
 }
 \references{
 Bergmeir, C., Hyndman, R.J., Koo, B. (2018) A note on the
-validity of cross-validation for evaluating time series prediction.
+validity of cross-validation for evaluating autoregressive time series
+prediction.
 \emph{Computational Statistics & Data Analysis}, \bold{120}, 70-83.
 \url{https://robjhyndman.com/publications/cv-time-series/}.
 }

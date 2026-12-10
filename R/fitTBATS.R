@@ -1,4 +1,5 @@
-fitPreviousTBATSModel <- function(y, model, biasadj = FALSE) {
+fitPreviousTBATSModel <- function(y, model, biasadj = NULL) {
+  biasadj <- biasadj %||% attr(model$lambda, "biasadj") %||% FALSE
   seasonal.periods <- model$seasonal.periods
   if (!is.null(seasonal.periods)) {
     seasonal.periods <- sort(seasonal.periods)
@@ -33,7 +34,7 @@ fitPreviousTBATSModel <- function(y, model, biasadj = FALSE) {
 
   if (!is.null(seasonal.periods)) {
     tau <- as.integer(2 * sum(model$k.vector))
-    gamma.bold <- matrix(0, nrow = 1, ncol = (2 * sum(model$k.vector)))
+    gamma.bold <- matrix(0, nrow = 1, ncol = 2 * sum(model$k.vector))
   } else {
     tau <- 0L
     gamma.bold <- NULL
@@ -41,14 +42,14 @@ fitPreviousTBATSModel <- function(y, model, biasadj = FALSE) {
 
   g <- matrix(
     0,
-    nrow = ((2 * sum(model$k.vector)) + 1 + adj.beta + p + q),
+    nrow = 2 * sum(model$k.vector) + 1 + adj.beta + p + q,
     ncol = 1
   )
   if (p != 0) {
-    g[(1 + adj.beta + tau + 1), 1] <- 1
+    g[1 + adj.beta + tau + 1, 1] <- 1
   }
   if (q != 0) {
-    g[(1 + adj.beta + tau + p + 1), 1] <- 1
+    g[1 + adj.beta + tau + p + 1, 1] <- 1
   }
 
   y.touse <- y
@@ -90,21 +91,11 @@ fitPreviousTBATSModel <- function(y, model, biasadj = FALSE) {
     ar.coefs = ar.coefs,
     ma.coefs = ma.coefs
   )
-  updateFMatrix(
-    F,
-    small.phi,
-    alpha,
-    beta.v,
-    gamma.bold,
-    ar.coefs,
-    ma.coefs,
-    tau
-  )
   # 2. Calculate!
   fitted.values.and.errors <- calcModel(y.touse, model$seed.states, F, g, w)
   e <- fitted.values.and.errors$e
   fitted.values <- fitted.values.and.errors$y.hat
-  variance <- sum((e * e)) / length(y)
+  variance <- sum(e^2) / length(y)
   if (!is.null(lambda)) {
     fitted.values <- InvBoxCox(
       fitted.values,
@@ -115,6 +106,9 @@ fitPreviousTBATSModel <- function(y, model, biasadj = FALSE) {
   }
 
   model.for.output <- model
+  if (!is.null(model$lambda)) {
+    attr(model.for.output$lambda, "biasadj") <- biasadj
+  }
   model.for.output$variance <- variance
   model.for.output$fitted.values <- ts(c(fitted.values))
   model.for.output$errors <- ts(c(e))
@@ -185,11 +179,7 @@ fitSpecificTBATS <- function(
       s.vector <- NULL
     }
     if (use.box.cox) {
-      if (!is.null(init.box.cox)) {
-        lambda <- init.box.cox
-      } else {
-        lambda <- BoxCox.lambda(y, lower = 0, upper = 1.5)
-      }
+      lambda <- init.box.cox %||% BoxCox.lambda(y, lower = 0, upper = 1.5)
       y.transformed <- BoxCox(y, lambda = lambda)
       lambda <- attr(y.transformed, "lambda")
     } else {
@@ -215,8 +205,6 @@ fitSpecificTBATS <- function(
     } else {
       s.vector <- NULL
     }
-    # ar.coefs <- paramz$ar.coefs
-    # ma.coefs <- paramz$ma.coefs
     ## Check for the existence of ARMA() coefficients
     if (!is.null(ar.coefs)) {
       p <- length(ar.coefs)
@@ -276,7 +264,7 @@ fitSpecificTBATS <- function(
   )
 
   if (!is.null(seasonal.periods)) {
-    gamma.bold <- matrix(0, nrow = 1, ncol = (2 * sum(k.vector)))
+    gamma.bold <- matrix(0, nrow = 1, ncol = 2 * sum(k.vector))
     updateTBATSGammaBold(
       gammaBold = gamma.bold,
       kVector = k.vector,
@@ -286,12 +274,12 @@ fitSpecificTBATS <- function(
   } else {
     gamma.bold <- NULL
   }
-  g <- matrix(0, nrow = ((2 * sum(k.vector)) + 1 + adj.beta + p + q), ncol = 1)
+  g <- matrix(0, nrow = 2 * sum(k.vector) + 1 + adj.beta + p + q, ncol = 1)
   if (p != 0) {
-    g[(1 + adj.beta + tau + 1), 1] <- 1
+    g[1 + adj.beta + tau + 1, 1] <- 1
   }
   if (q != 0) {
-    g[(1 + adj.beta + tau + p + 1), 1] <- 1
+    g[1 + adj.beta + tau + p + 1, 1] <- 1
   }
   updateTBATSGMatrix(
     g = g,
@@ -354,12 +342,9 @@ fitSpecificTBATS <- function(
   }
   w.tilda.transpose <- matrix(0, nrow = length(y), ncol = ncol(w$w.transpose))
   w.tilda.transpose[1, ] <- w$w.transpose
-  w.tilda.transpose <- calcWTilda(
-    wTildaTranspose = w.tilda.transpose,
-    D = D
-  )
+  calcWTilda(wTildaTranspose = w.tilda.transpose, D = D)
   # Remove the AR() and MA() bits if they exist
-  if ((p != 0) || (q != 0)) {
+  if (p != 0 || q != 0) {
     end.cut <- ncol(w.tilda.transpose)
     start.cut <- end.cut - (p + q) + 1
     w.tilda.transpose <- w.tilda.transpose[, -c(start.cut:end.cut)]
@@ -367,13 +352,8 @@ fitSpecificTBATS <- function(
   x.nought <- lm(t(y.tilda) ~ w.tilda.transpose - 1)$coefficients
   x.nought <- matrix(x.nought, nrow = length(x.nought), ncol = 1)
   ## Replace the AR() and MA() bits if they exist
-  if ((p != 0) || (q != 0)) {
-    arma.seed.states <- numeric((p + q))
-    arma.seed.states <- matrix(
-      arma.seed.states,
-      nrow = length(arma.seed.states),
-      ncol = 1
-    )
+  if (p != 0 || q != 0) {
+    arma.seed.states <- matrix(0, nrow = p + q, ncol = 1)
     x.nought <- rbind(x.nought, arma.seed.states)
   }
 
@@ -387,12 +367,7 @@ fitSpecificTBATS <- function(
       fn = calcLikelihoodTBATS,
       method = "Nelder-Mead",
       opt.env = opt.env,
-      use.beta = use.beta,
-      use.small.phi = use.damping,
-      seasonal.periods = seasonal.periods,
       param.control = param.vector$control,
-      p = p,
-      q = q,
       tau = tau,
       bc.lower = bc.lower,
       bc.upper = bc.upper,
@@ -426,6 +401,7 @@ fitSpecificTBATS <- function(
     # Transform the seed states
     x.nought <- BoxCox(opt.env$x.nought.untransformed, lambda = lambda)
     lambda <- attr(x.nought, "lambda")
+    attr(x.nought, "lambda") <- NULL
 
     ## Calculate the variance:
     # 1. Re-set up the matrices
@@ -451,14 +427,14 @@ fitSpecificTBATS <- function(
       beta = beta.v
     )
     updateFMatrix(
-      F,
-      small.phi,
-      alpha,
-      beta.v,
-      gamma.bold,
-      ar.coefs,
-      ma.coefs,
-      tau
+      F = F,
+      smallPhi = small.phi,
+      alpha = alpha,
+      beta = beta.v,
+      gammaBold = gamma.bold,
+      ar = ar.coefs,
+      ma = ma.coefs,
+      tau = tau
     )
 
     # 2. Calculate!
@@ -466,7 +442,7 @@ fitSpecificTBATS <- function(
     lambda <- attr(y.transformed, "lambda")
     fitted.values.and.errors <- calcModel(y.transformed, x.nought, F, g, w)
     e <- fitted.values.and.errors$e
-    variance <- sum((e * e)) / length(y)
+    variance <- sum(e^2) / length(y)
     fitted.values <- InvBoxCox(
       fitted.values.and.errors$y.hat,
       lambda = lambda,
@@ -484,12 +460,7 @@ fitSpecificTBATS <- function(
         method = "Nelder-Mead",
         opt.env = opt.env,
         x.nought = x.nought,
-        use.beta = use.beta,
-        use.small.phi = use.damping,
-        seasonal.periods = seasonal.periods,
         param.control = param.vector$control,
-        p = p,
-        q = q,
         tau = tau,
         control = list(
           maxit = (100 * length(param.vector$vect)^2),
@@ -503,12 +474,7 @@ fitSpecificTBATS <- function(
         method = "BFGS",
         opt.env = opt.env,
         x.nought = x.nought,
-        use.beta = use.beta,
-        use.small.phi = use.damping,
-        seasonal.periods = seasonal.periods,
         param.control = param.vector$control,
-        p = p,
-        q = q,
         tau = tau,
         control = list(parscale = par.scale)
       )
@@ -561,20 +527,20 @@ fitSpecificTBATS <- function(
       beta = beta.v
     )
     updateFMatrix(
-      F,
-      small.phi,
-      alpha,
-      beta.v,
-      gamma.bold,
-      ar.coefs,
-      ma.coefs,
-      tau
+      F = F,
+      smallPhi = small.phi,
+      alpha = alpha,
+      beta = beta.v,
+      gammaBold = gamma.bold,
+      ar = ar.coefs,
+      ma = ma.coefs,
+      tau = tau
     )
     # 2. Calculate!
     fitted.values.and.errors <- calcModel(y, x.nought, F, g, w)
     e <- fitted.values.and.errors$e
     fitted.values <- fitted.values.and.errors$y.hat
-    variance <- sum((e * e)) / length(y)
+    variance <- sum(e^2) / length(y)
   }
   # Get the likelihood
   likelihood <- optim.like$value
@@ -617,12 +583,7 @@ fitSpecificTBATS <- function(
 calcLikelihoodTBATS <- function(
   param.vector,
   opt.env,
-  use.beta,
-  use.small.phi,
-  seasonal.periods,
   param.control,
-  p = 0,
-  q = 0,
   tau = 0,
   bc.lower = 0,
   bc.upper = 1
@@ -636,8 +597,6 @@ calcLikelihoodTBATS <- function(
   small.phi <- paramz$small.phi
   gamma.one.v <- paramz$gamma.one.v
   gamma.two.v <- paramz$gamma.two.v
-  ar.coefs <- paramz$ar.coefs
-  ma.coefs <- paramz$ma.coefs
   if (!is.null(paramz$ar.coefs)) {
     p <- length(paramz$ar.coefs)
     ar.coefs <- matrix(paramz$ar.coefs, nrow = 1, ncol = p)
@@ -680,14 +639,14 @@ calcLikelihoodTBATS <- function(
   )
 
   updateFMatrix(
-    opt.env$F,
-    small.phi,
-    alpha,
-    beta.v,
-    opt.env$gamma.bold,
-    ar.coefs,
-    ma.coefs,
-    tau
+    F = opt.env$F,
+    smallPhi = small.phi,
+    alpha = alpha,
+    beta = beta.v,
+    gammaBold = opt.env$gamma.bold,
+    ar = ar.coefs,
+    ma = ma.coefs,
+    tau = tau
   )
 
   mat.transformed.y <- BoxCox(opt.env$y, box.cox.parameter)
@@ -724,7 +683,6 @@ calcLikelihoodTBATS <- function(
       small.phi = small.phi,
       ar.coefs = ar.coefs,
       ma.coefs = ma.coefs,
-      tau = sum(seasonal.periods),
       bc.lower = bc.lower,
       bc.upper = bc.upper
     )
@@ -739,19 +697,13 @@ calcLikelihoodNOTransformedTBATS <- function(
   param.vector,
   opt.env,
   x.nought,
-  use.beta,
-  use.small.phi,
-  seasonal.periods,
   param.control,
-  p = 0,
-  q = 0,
   tau = 0
 ) {
   # The likelihood function without the Box-Cox Transformation
   # param vector should be as follows: alpha, beta, small.phi, gamma.vector, ar.coefs, ma.coefs
   # Put the components of the param.vector into meaningful individual variables
   paramz <- unParameteriseTBATS(param.vector, param.control)
-  box.cox.parameter <- paramz$lambda
   alpha <- paramz$alpha
   beta.v <- paramz$beta
   small.phi <- paramz$small.phi
@@ -801,14 +753,14 @@ calcLikelihoodNOTransformedTBATS <- function(
   )
 
   updateFMatrix(
-    opt.env$F,
-    small.phi,
-    alpha,
-    beta.v,
-    opt.env$gamma.bold,
-    ar.coefs,
-    ma.coefs,
-    tau
+    F = opt.env$F,
+    smallPhi = small.phi,
+    alpha = alpha,
+    beta = beta.v,
+    gammaBold = opt.env$gamma.bold,
+    ar = ar.coefs,
+    ma = ma.coefs,
+    tau = tau
   )
 
   n <- ncol(opt.env$y)
@@ -827,7 +779,7 @@ calcLikelihoodNOTransformedTBATS <- function(
   ####
   ####################################################################
 
-  log.likelihood <- n * log(sum(opt.env$e * opt.env$e))
+  log.likelihood <- n * log(sum(opt.env$e^2))
   if (is.na(log.likelihood)) {
     # Not sure why this would occur
     return(Inf)
@@ -841,8 +793,7 @@ calcLikelihoodNOTransformedTBATS <- function(
       box.cox = NULL,
       small.phi = small.phi,
       ar.coefs = ar.coefs,
-      ma.coefs = ma.coefs,
-      tau = tau
+      ma.coefs = ma.coefs
     )
   ) {
     return(log.likelihood)

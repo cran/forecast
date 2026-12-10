@@ -323,7 +323,11 @@ test_that("Tests for modelAR", {
       FUN = avnnet2,
       predict.FUN = predict.avnnet2,
       scale.inputs = TRUE,
-      subset = c(rep(FALSE, 10), rep(TRUE, 10), rep(FALSE, length(airmiles) - 20)),
+      subset = c(
+        rep(FALSE, 10),
+        rep(TRUE, 10),
+        rep(FALSE, length(airmiles) - 20)
+      ),
       p = 1,
       size = 1,
       repeats = 10
@@ -331,7 +335,11 @@ test_that("Tests for modelAR", {
     set.seed(123)
     airnnet2 <- nnetar(
       airmiles,
-      subset = c(rep(FALSE, 10), rep(TRUE, 10), rep(FALSE, length(airmiles) - 20)),
+      subset = c(
+        rep(FALSE, 10),
+        rep(TRUE, 10),
+        rep(FALSE, length(airmiles) - 20)
+      ),
       p = 1,
       size = 1,
       repeats = 10
@@ -350,8 +358,8 @@ test_that("Tests for modelAR", {
     set.seed(456)
     f2 <- forecast(airnnet2, h = 5, PI = TRUE, npaths = 100)
   })
-  #expect_true(identical(f1$upper, f2$upper))
-  #expect_true(identical(f1$lower, f2$lower))
+  expect_equal(f1$upper, f2$upper, ignore_attr = "class")
+  expect_equal(f1$lower, f2$lower, ignore_attr = "class")
   ## Check short and constant data
   expect_warning(
     nnetfit <- modelAR(
@@ -443,7 +451,7 @@ test_that("Tests for modelAR", {
       repeats = 1,
       lambda = 0.1
     ),
-    "Constant xreg"
+    "Constant `xreg`"
   )
   expect_null(nnetfit$scalexreg)
   expect_warning(
@@ -458,7 +466,39 @@ test_that("Tests for modelAR", {
       repeats = 1,
       lambda = 0.1
     ),
-    "Constant xreg"
+    "Constant `xreg`"
   )
   expect_null(nnetfit$scalexreg)
+})
+
+test_that("modelAR() residuals are unscaled when scale.inputs = TRUE", {
+  fun <- function(x, y, ...) lm(y ~ x)
+  pred <- function(object, newdata) {
+    if (missing(newdata)) fitted(object) else sum(coef(object) * c(1, newdata))
+  }
+  fit <- modelAR(
+    WWWusage,
+    p = 2,
+    FUN = fun,
+    predict.FUN = pred,
+    scale.inputs = TRUE
+  )
+  expect_equal(fit$residuals, residuals(fit), ignore_attr = TRUE)
+})
+
+test_that("modelAR() keeps the method name when refitting", {
+  fun <- function(x, y, ...) lm(y ~ x)
+  pred <- function(object, newdata) {
+    if (missing(newdata)) {
+      return(fitted(object))
+    }
+    drop(cbind(1, rbind(newdata)) %*% coef(object))
+  }
+  fit <- modelAR(USAccDeaths, p = 2, FUN = fun, predict.FUN = pred)
+  expect_identical(fit$method, "fun-AR(2,1)[12]")
+  expect_identical(modelAR(USAccDeaths, model = fit)$method, fit$method)
+})
+
+test_that("modelAR() checks the class of model", {
+  expect_snapshot(modelAR(lh, model = ets(lh)), error = TRUE)
 })

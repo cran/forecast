@@ -3,7 +3,7 @@
 # Compute AR roots
 arroots <- function(object) {
   if (!inherits(object, c("Arima", "ar"))) {
-    stop("object must be of class Arima or ar")
+    stop("`object` must be an `Arima` or `ar` object.")
   }
   if (is.Arima(object)) {
     parvec <- object$model$phi
@@ -28,7 +28,7 @@ arroots <- function(object) {
 # Compute MA roots
 maroots <- function(object) {
   if (!is.Arima(object)) {
-    stop("object must be of class Arima")
+    stop("`object` must be an `Arima` object.")
   }
   parvec <- object$model$theta
   if (length(parvec) > 0) {
@@ -81,7 +81,7 @@ plot.armaroots <- function(x, xlab, ylab, main, ...) {
   if (length(x$roots) > 0) {
     inside <- abs(x$roots) > 1
     points(1 / x$roots[inside], pch = 19, col = "black")
-    if (sum(!inside) > 0) {
+    if (!all(inside)) {
       points(1 / x$roots[!inside], pch = 19, col = "red")
     }
   }
@@ -98,7 +98,7 @@ plot.armaroots <- function(x, xlab, ylab, main, ...) {
 #' @param x Object of class \dQuote{Arima} or \dQuote{ar}.
 #' @param object Object of class \dQuote{Arima} or \dQuote{ar}. Used for ggplot
 #' graphics (S3 method consistency).
-#' @param type Determines if both AR and MA roots are plotted, of if just one
+#' @param type Determines if both AR and MA roots are plotted, or if just one
 #' set is plotted.
 #' @param main Main title. Default is "Inverse AR roots" or "Inverse MA roots".
 #' @param xlab X-axis label.
@@ -109,7 +109,6 @@ plot.armaroots <- function(x, xlab, ylab, main, ...) {
 #' @seealso [Arima()], [stats::ar()]
 #' @keywords hplot
 #' @examples
-#'
 #' library(ggplot2)
 #'
 #' fit <- Arima(WWWusage, order = c(3, 1, 0))
@@ -133,7 +132,7 @@ plot.Arima <- function(
 ) {
   type <- match.arg(type)
   if (!is.Arima(x)) {
-    stop("This function is for objects of class 'Arima'.")
+    stop("`x` must be an `Arima` object.")
   }
 
   q <- p <- 0
@@ -161,11 +160,11 @@ plot.Arima <- function(
     }
   }
   if (
-    (type == "ar" && (p == 0)) ||
-      (type == "ma" && (q == 0)) ||
+    (type == "ar" && p == 0) ||
+      (type == "ma" && q == 0) ||
       (p == 0 && q == 0)
   ) {
-    warning("No roots to plot")
+    warning("No roots to plot.")
     if (missing(main)) {
       main <- "No AR or MA roots"
     }
@@ -188,7 +187,7 @@ plot.Arima <- function(
 #' @export
 plot.ar <- function(x, main, xlab = "Real", ylab = "Imaginary", ...) {
   if (!inherits(x, "ar")) {
-    stop("This function is for objects of class 'ar'.")
+    stop("`x` must be an `ar` object.")
   }
   plot(arroots(x), main = main, xlab = xlab, ylab = ylab, ...)
 }

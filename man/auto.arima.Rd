@@ -50,7 +50,7 @@ auto.arima(
 on \code{test}.}
 
 \item{D}{Order of seasonal-differencing. If missing, will choose a value
-based on \code{season.test}.}
+based on \code{seasonal.test}.}
 
 \item{max.p}{Maximum value of p.}
 
@@ -138,9 +138,8 @@ biasadj is \code{TRUE}, an adjustment will be made to produce mean forecasts
 and fitted values.}
 
 \item{parallel}{If \code{TRUE} and \code{stepwise = FALSE}, then the specification
-search is done in parallel via \code{\link[parallel:mclapply]{parallel::mclapply()}}. This can give a
-significant speedup on multicore machines. On Windows, this option always
-fails because forking is not supported.}
+search is done in parallel via \code{\link[parallel:clusterApplyLB]{parallel::clusterApplyLB()}}. This can give a
+significant speedup on multicore machines.}
 
 \item{num.cores}{Allows the user to specify the amount of parallel processes
 to be used if \code{parallel = TRUE} and \code{stepwise = FALSE}. If \code{NULL}, then the
@@ -174,12 +173,11 @@ Hyndman and Khandakar (2008).
 \examples{
 fit <- auto.arima(WWWusage)
 plot(forecast(fit, h = 20))
-
 }
 \references{
 Hyndman, RJ and Khandakar, Y (2008) "Automatic time series
 forecasting: The forecast package for R", \emph{Journal of Statistical
-Software}, \bold{26}(3).
+Software}, \bold{27}(3), 1-22.
 
 Wang, X, Smith, KA, Hyndman, RJ (2006) "Characteristic-based clustering
 for time series data", \emph{Data Mining and Knowledge Discovery},

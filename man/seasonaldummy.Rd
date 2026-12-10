@@ -10,7 +10,7 @@ seasonaldummy(x, h = NULL)
 seasonaldummyf(x, h)
 }
 \arguments{
-\item{x}{Seasonal time series: a \code{ts} or a \code{msts} object}
+\item{x}{Seasonal time series: a \code{ts} or an \code{msts} object}
 
 \item{h}{Number of periods ahead to forecast (optional)}
 }
@@ -29,12 +29,11 @@ as the control.
 The number of dummy variables is determined from the time series
 characteristics of \code{x}. When \code{h} is missing, the length of
 \code{x} also determines the number of rows for the matrix returned by
-\code{seasonaldummy}. the value of \code{h} determines the number of rows
+\code{seasonaldummy}. Otherwise, the value of \code{h} determines the number of rows
 for the matrix returned by \code{seasonaldummy}, typically used for
 forecasting. The values within \code{x} are not used.
 }
 \examples{
-
 plot(ldeaths)
 
 # Using seasonal dummy variables
@@ -51,7 +50,6 @@ plot(ldeaths.fcast)
 deaths.lm <- tslm(ldeaths ~ season)
 ldeaths.fcast <- forecast(deaths.lm, h = 36)
 plot(ldeaths.fcast)
-
 }
 \seealso{
 \code{\link[=fourier]{fourier()}}

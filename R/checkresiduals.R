@@ -21,10 +21,8 @@
 #' @author Rob J Hyndman
 #' @seealso [ggtsdisplay()], [stats::Box.test()], [lmtest::bgtest()]
 #' @examples
-#'
 #' fit <- ets(WWWusage)
 #' checkresiduals(fit)
-#'
 #' @export
 checkresiduals <- function(object, lag, test, plot = TRUE, ...) {
   showtest <- TRUE
@@ -45,7 +43,7 @@ checkresiduals <- function(object, lag, test, plot = TRUE, ...) {
   }
 
   if (length(residuals) == 0L) {
-    stop("No residuals found")
+    stop("No residuals found.")
   }
 
   if (inherits(object, "ar")) {
@@ -92,9 +90,6 @@ checkresiduals <- function(object, lag, test, plot = TRUE, ...) {
   freq <- frequency(residuals)
 
   # Find model df
-  #if (grepl("STL \\+ ", method)) {
-  #  warning("The fitted degrees of freedom is based on the model used for the seasonally adjusted data.")
-  #}
   if (inherits(object, "Arima") || test == "BG") {
     df <- modeldf(object)
   } else {
@@ -111,7 +106,6 @@ checkresiduals <- function(object, lag, test, plot = TRUE, ...) {
     # Do Breusch-Godfrey test
     BGtest <- lmtest::bgtest(object, order = lag)
     BGtest$data.name <- main
-    # print(BGtest)
     return(BGtest)
   } else {
     # Do Ljung-Box test
@@ -141,7 +135,7 @@ modeldf <- function(object, ...) {
 
 #' @export
 modeldf.default <- function(object, ...) {
-  warning("Could not find appropriate degrees of freedom for this model.")
+  warning("Can't find the degrees of freedom for this model.")
   NULL
 }
 

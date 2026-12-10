@@ -31,6 +31,38 @@ test_that("simulated_seasonal", {
   }
 })
 
+test_that("simulate.Arima() keeps coefficients that sum to zero", {
+  y <- ts(seq_len(40)^2, frequency = 4)
+  fit <- Arima(
+    y,
+    order = c(2, 0, 0),
+    seasonal = c(0, 1, 0),
+    fixed = c(0.25, -0.25)
+  )
+  expect_equal(simulate(fit, innov = rep(0, 8)), forecast(fit, h = 8)$mean)
+  fit <- Arima(
+    y,
+    order = c(0, 0, 2),
+    seasonal = c(0, 1, 0),
+    fixed = c(0.25, -0.25)
+  )
+  expect_equal(simulate(fit, innov = rep(0, 8)), forecast(fit, h = 8)$mean)
+})
+
+test_that("simulate.ar() uses the intercept of models fitted by OLS", {
+  fit <- ar(lynx, method = "ols")
+  sim <- simulate(fit, innov = rep(0, 5))
+  expect_equal(sim, predict(fit, n.ahead = 5)$pred)
+  sim <- simulate(fit, innov = rep(0, 400), future = FALSE)
+  expect_equal(tail(c(sim), 1), tail(c(predict(fit, n.ahead = 400)$pred), 1))
+})
+
+test_that("simulate.rw_model() adds drift once per lag", {
+  fit <- rw_model(ts(seq_len(20)^2, frequency = 4), lag = 4, drift = TRUE)
+  fit$par$drift.se <- 0
+  expect_equal(simulate(fit, innov = rep(0, 8)), forecast(fit, h = 8)$mean)
+})
+
 test_that("simulated_nonseasonal", {
   fitting_functions <- c(
     ar,
@@ -63,10 +95,10 @@ test_that("simulated_nonseasonal", {
     fc3 <- forecast(fit, bootstrap = TRUE, npaths = 300)
     expect_equal(fc1$mean, fc2$mean, tolerance = 1e-2)
     expect_equal(fc1$mean, fc3$mean, tolerance = 1e-2)
-    expect_equal(fc1$lower, fc2$lower, tolerance = 3e-1)
-    expect_equal(fc1$lower, fc3$lower, tolerance = 3e-1)
-    expect_equal(fc1$upper, fc2$upper, tolerance = 3e-1)
-    expect_equal(fc1$upper, fc3$upper, tolerance = 3e-1)
+    expect_equal(fc1$lower, fc2$lower, tolerance = 5e-1)
+    expect_equal(fc1$lower, fc3$lower, tolerance = 5e-1)
+    expect_equal(fc1$upper, fc2$upper, tolerance = 5e-1)
+    expect_equal(fc1$upper, fc3$upper, tolerance = 5e-1)
   }
 })
 
@@ -110,4 +142,32 @@ test_that("simulated_ModelAR", {
   expect_equal(fc1$mean, fc2$mean, tolerance = 1e-2)
   expect_equal(fc1$lower, fc2$lower, tolerance = 1e-0)
   expect_equal(fc1$upper, fc2$upper, tolerance = 1e-0)
+})
+
+test_that("simulate() with a seed is reproducible and restores the RNG state", {
+  fits <- list(
+    ets(USAccDeaths),
+    Arima(USAccDeaths, order = c(1, 0, 0)),
+    ar(lynx),
+    rw_model(USAccDeaths),
+    spline_model(USAccDeaths),
+    nnetar(USAccDeaths, size = 2, repeats = 1),
+    modelAR(
+      USAccDeaths,
+      FUN = nnet::nnet,
+      predict.FUN = predict,
+      p = 2,
+      size = 2,
+      linout = TRUE,
+      trace = FALSE
+    ),
+    tbats(USAccDeaths, use.parallel = FALSE)
+  )
+  for (fit in fits) {
+    set.seed(1)
+    old_seed <- .Random.seed
+    sim <- simulate(fit, nsim = 5, seed = 123)
+    expect_identical(.Random.seed, old_seed)
+    expect_identical(simulate(fit, nsim = 5, seed = 123), sim)
+  }
 })

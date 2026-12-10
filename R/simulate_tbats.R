@@ -10,16 +10,8 @@ simulate.tbats <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- .Random.seed
-    } else {
-      R.seed <- .Random.seed
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)

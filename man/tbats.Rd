@@ -18,7 +18,7 @@ tbats(
   num.cores = 2,
   bc.lower = 0,
   bc.upper = 1,
-  biasadj = FALSE,
+  biasadj = NULL,
   model = NULL,
   ...
 )
@@ -74,7 +74,7 @@ controlling the values of p and q will be used.)}
 \value{
 An object with class \code{c("tbats", "bats")}. The generic accessor
 functions \code{fitted.values()} and \code{residuals()} extract useful features
-of the value returned by \code{\link[=bats]{bats()}} and associated functions. The fitted
+of the value returned by \code{\link[=tbats]{tbats()}} and associated functions. The fitted
 model is designated TBATS(omega, p,q, phi, <m1,k1>,...,<mJ,kJ>) where omega
 is the Box-Cox parameter and phi is the damping parameter; the error is
 modelled as an ARMA(p,q) process and m1,...,mJ list the seasonal periods
@@ -87,7 +87,6 @@ Snyder (2011). Parallel processing is used by default to speed up the
 computations.
 }
 \examples{
-
 \dontrun{
 fit <- tbats(USAccDeaths)
 plot(forecast(fit))
@@ -95,7 +94,6 @@ plot(forecast(fit))
 taylor.fit <- tbats(taylor)
 plot(forecast(taylor.fit))
 }
-
 }
 \references{
 De Livera, A.M., Hyndman, R.J., & Snyder, R. D. (2011),

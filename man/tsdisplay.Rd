@@ -10,7 +10,7 @@ ggtsdisplay(
   plot.type = c("partial", "histogram", "scatter", "spectrum"),
   points = TRUE,
   smooth = FALSE,
-  lag.max,
+  lag.max = NULL,
   na.action = na.contiguous,
   theme = NULL,
   ...
@@ -21,7 +21,7 @@ tsdisplay(
   plot.type = c("partial", "histogram", "scatter", "spectrum"),
   points = TRUE,
   ci.type = c("white", "ma"),
-  lag.max,
+  lag.max = NULL,
   na.action = na.contiguous,
   main = NULL,
   xlab = "",
@@ -47,7 +47,7 @@ value is selected by default if the argument is missing.}
 
 \item{na.action}{function to handle missing values in acf, pacf and spectrum
 calculations. The default is \code{\link[stats:na.contiguous]{stats::na.contiguous()}}. Useful
-alternatives are \code{\link[stats:na.fail]{stats::na.pass()}} and \code{\link[=na.interp]{na.interp()}}.}
+alternatives are \code{\link[stats:na.pass]{stats::na.pass()}} and \code{\link[=na.interp]{na.interp()}}.}
 
 \item{theme}{Adds a ggplot element to each plot, typically a theme.}
 
@@ -80,10 +80,8 @@ scatterplot or spectrum.
 \examples{
 library(ggplot2)
 ggtsdisplay(USAccDeaths, plot.type = "scatter", theme = theme_bw())
-
 tsdisplay(diff(WWWusage))
 ggtsdisplay(USAccDeaths, plot.type = "scatter")
-
 }
 \references{
 Hyndman and Athanasopoulos (2018) \emph{Forecasting: principles

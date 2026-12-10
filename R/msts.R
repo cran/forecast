@@ -4,9 +4,9 @@
 #' used for models that support multiple seasonal periods. The msts class
 #' inherits from the ts class and has an additional "msts" attribute which
 #' contains the vector of seasonal periods. All methods that work on a ts
-#' class, should also work on a msts class.
+#' class should also work on an msts class.
 #'
-#' @aliases print.msts window.msts `[.msts`
+#' @aliases print.msts window.msts [.msts
 #'
 #' @param data A numeric vector, ts object, matrix or data frame. It is
 #' intended that the time series data is univariate, otherwise treated the same
@@ -22,10 +22,8 @@
 #' @author Slava Razbash and Rob J Hyndman
 #' @keywords ts
 #' @examples
-#'
 #' x <- msts(taylor, seasonal.periods = c(2 * 24, 2 * 24 * 7, 2 * 24 * 365), start = 2000 + 22 / 52)
 #' y <- msts(USAccDeaths, seasonal.periods = 12, start = 1949)
-#'
 #' @export
 msts <- function(
   data,
@@ -33,9 +31,6 @@ msts <- function(
   ts.frequency = floor(max(seasonal.periods)),
   ...
 ) {
-  # if(!is.element(ts.frequency, round(seasonal.periods-0.5+1e-12)))
-  #  stop("ts.frequency should be one of the seasonal periods")
-
   if (is.ts(data) && frequency(data) == ts.frequency && ...length() == 0) {
     object <- data
   } else {
@@ -53,16 +48,14 @@ print.msts <- function(x, ...) {
   cat("Multi-Seasonal Time Series:\n")
   cat("Start: ")
   cat(start(x))
-  # cat("\nEnd: ")
-  # cat(x$end)
   cat("\nSeasonal Periods: ")
   cat(attr(x, "msts"))
   cat("\nData:\n")
   xx <- unclass(x) # handles both univariate and multivariate ts
   attr(xx, "tsp") <- attr(xx, "msts") <- NULL
   print(xx)
-  # print(matrix(x, ncol=length(x)), nrow=1)
   cat("\n")
+  invisible(x)
 }
 
 #' @export
@@ -91,12 +84,12 @@ copy_msts <- function(x, y) {
   if (NROW(x) > NROW(y)) {
     # Pad y with initial NAs
     if (NCOL(y) == 1) {
-      y <- c(rep(NA, NROW(x) - NROW(y)), y)
+      y <- c(rep(NA_real_, NROW(x) - NROW(y)), y)
     } else {
-      y <- rbind(matrix(NA, ncol = NCOL(y), nrow = NROW(x) - NROW(y)), y)
+      y <- rbind(matrix(NA_real_, ncol = NCOL(y), nrow = NROW(x) - NROW(y)), y)
     }
   } else if (NROW(x) != NROW(y)) {
-    stop("x and y should have the same number of observations")
+    stop("`x` and `y` must have the same number of observations.")
   }
   if (NCOL(y) > 1) {
     class(y) <- c("mts", "ts", "matrix")

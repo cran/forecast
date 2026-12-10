@@ -19,7 +19,7 @@
 #' @param d Order of first-differencing. If missing, will choose a value based
 #' on `test`.
 #' @param D Order of seasonal-differencing. If missing, will choose a value
-#' based on `season.test`.
+#' based on `seasonal.test`.
 #' @param max.p Maximum value of p.
 #' @param max.q Maximum value of q.
 #' @param max.P Maximum value of P.
@@ -62,9 +62,8 @@
 #' @param allowdrift If `TRUE`, models with drift terms are considered.
 #' @param allowmean If `TRUE`, models with a non-zero mean are considered.
 #' @param parallel If `TRUE` and `stepwise = FALSE`, then the specification
-#' search is done in parallel via [parallel::mclapply()]. This can give a
-#' significant speedup on multicore machines. On Windows, this option always
-#' fails because forking is not supported.
+#' search is done in parallel via [parallel::clusterApplyLB()]. This can give a
+#' significant speedup on multicore machines.
 #' @param num.cores Allows the user to specify the amount of parallel processes
 #' to be used if `parallel = TRUE` and `stepwise = FALSE`. If `NULL`, then the
 #' number of logical cores is automatically detected and all available cores
@@ -75,7 +74,7 @@
 #' @seealso [Arima()]
 #' @references Hyndman, RJ and Khandakar, Y (2008) "Automatic time series
 #' forecasting: The forecast package for R", \emph{Journal of Statistical
-#' Software}, \bold{26}(3).
+#' Software}, \bold{27}(3), 1-22.
 #'
 #' Wang, X, Smith, KA, Hyndman, RJ (2006) "Characteristic-based clustering
 #' for time series data", \emph{Data Mining and Knowledge Discovery},
@@ -84,7 +83,6 @@
 #' @examples
 #' fit <- auto.arima(WWWusage)
 #' plot(forecast(fit, h = 20))
-#'
 #' @export
 auto.arima <- function(
   y,
@@ -127,7 +125,7 @@ auto.arima <- function(
   # Only non-stepwise parallel implemented so far.
   if (stepwise && parallel) {
     warning(
-      "Parallel computer is only implemented when stepwise=FALSE, the model will be fit in serial."
+      "Parallel computation is only implemented when `stepwise = FALSE`, the model will be fit in serial."
     )
     parallel <- FALSE
   }
@@ -137,24 +135,28 @@ auto.arima <- function(
     trace <- FALSE
   }
 
-  series <- deparse1(substitute(y))
+  series <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   x <- as.ts(x)
   if (NCOL(x) > 1) {
-    stop("auto.arima can only handle univariate time series")
+    stop("`y` must be a univariate time series.")
+  }
+  if (all(is.na(x))) {
+    stop("All data are missing.")
   }
 
   # Trim leading NAs and find length of non-missing data
-  orig.x <- x
   missing <- is.na(x)
-  firstnonmiss <- head(which(!missing), 1)
-  lastnonmiss <- tail(which(!missing), 1)
-  serieslength <- sum(!missing[firstnonmiss:lastnonmiss])
+  firstnonmiss <- which(!missing)[1L]
+  serieslength <- sum(!missing)
 
-  # Trim initial missing values
-  x <- subset(x, start = firstnonmiss)
+  if (firstnonmiss > 1L) {
+    x <- subset(x, start = firstnonmiss)
+  }
+  # Store the series as fitted, so drift and residuals align with it
+  orig.x <- x
   if (!is.null(xreg)) {
     if (!is.numeric(xreg)) {
-      stop("xreg should be a numeric matrix or a numeric vector")
+      stop("`xreg` must be a numeric matrix or a numeric vector.")
     }
     xreg <- as.matrix(xreg)
     xreg <- xreg[firstnonmiss:NROW(xreg), , drop = FALSE]
@@ -162,9 +164,6 @@ auto.arima <- function(
 
   # Check for constant data
   if (is.constant(x)) {
-    if (all(is.na(x))) {
-      stop("All data are missing")
-    }
     if (allowmean) {
       fit <- Arima(x, order = c(0, 0, 0), fixed = mean(x, na.rm = TRUE), ...)
     } else {
@@ -188,7 +187,6 @@ auto.arima <- function(
     m <- 1
   }
   if (m < 1) {
-    # warning("I can't handle data with frequency less than 1. Seasonality will be ignored.")
     m <- 1
   } else {
     m <- round(m)
@@ -235,9 +233,9 @@ auto.arima <- function(
       }
 
       # Now check if it is rank deficient
-      sv <- svd(na.omit(cbind(rep(1, NROW(xregg)), xregg)))$d
+      sv <- svd(na.omit(cbind(1, xregg)), nu = 0, nv = 0)$d
       if (min(sv) / sum(sv) < .Machine$double.eps) {
-        stop("xreg is rank deficient")
+        stop("`xreg` is rank deficient.")
       }
 
       # Finally find residuals from regression in order
@@ -311,11 +309,11 @@ auto.arima <- function(
   # Check number of differences selected
   if (D >= 2) {
     warning(
-      "Having more than one seasonal differences is not recommended. Please consider using only one seasonal difference."
+      "More than one seasonal difference is not recommended. Consider using only one seasonal difference."
     )
   } else if (D + d > 2) {
     warning(
-      "Having 3 or more differencing operations is not recommended. Please consider reducing the total number of differences."
+      "Three or more differences are not recommended. Consider reducing the total number of differences."
     )
   }
 
@@ -324,7 +322,7 @@ auto.arima <- function(
   }
 
   if (length(dx) == 0L) {
-    stop("Not enough data to proceed")
+    stop("Not enough data to proceed.")
   } else if (is.constant(dx)) {
     if (is.null(xreg)) {
       if (D > 0 && d == 0) {
@@ -398,6 +396,9 @@ auto.arima <- function(
       tspx <- tsp(x)
       if (length(x) > truncate) {
         x <- ts(tail(x, truncate), end = tspx[2], frequency = tspx[3])
+        if (!is.null(xreg)) {
+          xreg <- tail(xreg, truncate)
+        }
       }
     }
     if (D == 0) {
@@ -421,7 +422,6 @@ auto.arima <- function(
       offset <- -2 * fit$loglik - serieslength * log(fit$sigma2)
     } else {
       # Not sure this should ever happen
-      # warning("Unable to calculate AIC offset")
       offset <- 0
     }
   } else {
@@ -439,18 +439,17 @@ auto.arima <- function(
 
   if (!stepwise) {
     bestfit <- search.arima(
-      x,
-      d,
-      D,
-      max.p,
-      max.q,
-      max.P,
-      max.Q,
-      max.order,
-      stationary,
-      ic,
-      trace,
-      approximation,
+      x = x,
+      d = d,
+      D = D,
+      max.p = max.p,
+      max.q = max.q,
+      max.P = max.P,
+      max.Q = max.Q,
+      max.order = max.order,
+      ic = ic,
+      trace = trace,
+      approximation = approximation,
       method = method,
       xreg = xreg,
       offset = offset,
@@ -484,16 +483,16 @@ auto.arima <- function(
   P <- start.P <- min(start.P, max.P)
   Q <- start.Q <- min(start.Q, max.Q)
 
-  results <- matrix(NA, nrow = nmodels, ncol = 8)
+  results <- matrix(NA_real_, nrow = nmodels, ncol = 8)
 
   bestfit <- myarima(
-    x,
+    x = x,
     order = c(p, d, q),
     seasonal = c(P, D, Q),
     constant = constant,
-    ic,
-    trace,
-    approximation,
+    ic = ic,
+    trace = trace,
+    approximation = approximation,
     method = method,
     offset = offset,
     xreg = xreg,
@@ -502,13 +501,13 @@ auto.arima <- function(
   results[1, ] <- c(p, d, q, P, D, Q, constant, bestfit$ic)
   # Null model with possible constant
   fit <- myarima(
-    x,
+    x = x,
     order = c(0, d, 0),
     seasonal = c(0, D, 0),
     constant = constant,
-    ic,
-    trace,
-    approximation,
+    ic = ic,
+    trace = trace,
+    approximation = approximation,
     method = method,
     offset = offset,
     xreg = xreg,
@@ -523,13 +522,13 @@ auto.arima <- function(
   # Basic AR model
   if (max.p > 0 || max.P > 0) {
     fit <- myarima(
-      x,
+      x = x,
       order = c(max.p > 0, d, 0),
       seasonal = c((m > 1) && (max.P > 0), D, 0),
       constant = constant,
-      ic,
-      trace,
-      approximation,
+      ic = ic,
+      trace = trace,
+      approximation = approximation,
       method = method,
       offset = offset,
       xreg = xreg,
@@ -556,13 +555,13 @@ auto.arima <- function(
   # Basic MA model
   if (max.q > 0 || max.Q > 0) {
     fit <- myarima(
-      x,
+      x = x,
       order = c(0, d, max.q > 0),
       seasonal = c(0, D, (m > 1) && (max.Q > 0)),
       constant = constant,
-      ic,
-      trace,
-      approximation,
+      ic = ic,
+      trace = trace,
+      approximation = approximation,
       method = method,
       offset = offset,
       xreg = xreg,
@@ -589,13 +588,13 @@ auto.arima <- function(
   # Null model with no constant
   if (constant) {
     fit <- myarima(
-      x,
+      x = x,
       order = c(0, d, 0),
       seasonal = c(0, D, 0),
       constant = FALSE,
-      ic,
-      trace,
-      approximation,
+      ic = ic,
+      trace = trace,
+      approximation = approximation,
       method = method,
       offset = offset,
       xreg = xreg,
@@ -605,6 +604,7 @@ auto.arima <- function(
     if (fit$ic < bestfit$ic) {
       bestfit <- fit
       p <- q <- P <- Q <- 0
+      constant <- FALSE
     }
     k <- k + 1
   }
@@ -618,13 +618,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P - 1, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -643,13 +643,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P, D, Q - 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -668,13 +668,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P + 1, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -693,13 +693,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P, D, Q + 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -722,13 +722,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P - 1, D, Q - 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -752,13 +752,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P - 1, D, Q + 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -782,13 +782,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P + 1, D, Q - 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -812,13 +812,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q),
         seasonal = c(P + 1, D, Q + 1),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -839,13 +839,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p - 1, d, q),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -864,13 +864,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q - 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -889,13 +889,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p + 1, d, q),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -914,13 +914,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p, d, q + 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -943,13 +943,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p - 1, d, q - 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -973,13 +973,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p - 1, d, q + 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -1003,13 +1003,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p + 1, d, q - 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -1033,13 +1033,13 @@ auto.arima <- function(
         next
       }
       fit <- myarima(
-        x,
+        x = x,
         order = c(p + 1, d, q + 1),
         seasonal = c(P, D, Q),
         constant = constant,
-        ic,
-        trace,
-        approximation,
+        ic = ic,
+        trace = trace,
+        approximation = approximation,
         method = method,
         offset = offset,
         xreg = xreg,
@@ -1060,13 +1060,13 @@ auto.arima <- function(
           next
         }
         fit <- myarima(
-          x,
+          x = x,
           order = c(p, d, q),
           seasonal = c(P, D, Q),
           constant = !constant,
-          ic,
-          trace,
-          approximation,
+          ic = ic,
+          trace = trace,
+          approximation = approximation,
           method = method,
           offset = offset,
           xreg = xreg,
@@ -1083,7 +1083,7 @@ auto.arima <- function(
 
   if (k > nmodels) {
     warning(sprintf(
-      "Stepwise search was stopped early due to reaching the model number limit: `nmodels = %i`",
+      "Stepwise search was stopped early due to reaching the model number limit: `nmodels = %d`.",
       nmodels
     ))
   }
@@ -1098,12 +1098,12 @@ auto.arima <- function(
     for (i in seq_len(nmodels)) {
       k <- icorder[i]
       fit <- myarima(
-        x,
+        x = x,
         order = c(results[k, 1], d, results[k, 3]),
         seasonal = c(results[k, 4], D, results[k, 6]),
         constant = results[k, 7] == 1,
-        ic,
-        trace,
+        ic = ic,
+        trace = trace,
         approximation = FALSE,
         method = method,
         xreg = xreg,
@@ -1121,7 +1121,7 @@ auto.arima <- function(
     if (trace) {
       cat("\n")
     }
-    stop("No suitable ARIMA model found")
+    stop("No suitable ARIMA model found.")
   }
 
   # Return best fit
@@ -1157,11 +1157,8 @@ myarima <- function(
   method = NULL,
   ...
 ) {
-  # Length of non-missing interior
-  missing <- is.na(x)
-  firstnonmiss <- head(which(!missing), 1)
-  lastnonmiss <- tail(which(!missing), 1)
-  n <- sum(!missing[firstnonmiss:lastnonmiss])
+  # Number of non-missing observations
+  n <- sum(!is.na(x))
   m <- frequency(x)
   use.season <- (sum(seasonal) > 0) && m > 0
   diffs <- order[2] + seasonal[2]
@@ -1262,7 +1259,7 @@ myarima <- function(
     if (order[1] + seasonal[1] > 0) {
       testvec <- fit$model$phi
       k <- abs(testvec) > 1e-8
-      if (sum(k) > 0) {
+      if (any(k)) {
         last.nonzero <- max(which(k))
       } else {
         last.nonzero <- 0
@@ -1280,7 +1277,7 @@ myarima <- function(
     if (order[3] + seasonal[3] > 0 && fit$ic < Inf) {
       testvec <- fit$model$theta
       k <- abs(testvec) > 1e-8
-      if (sum(k) > 0) {
+      if (any(k)) {
         last.nonzero <- max(which(k))
       } else {
         last.nonzero <- 0
@@ -1306,34 +1303,26 @@ myarima <- function(
       cat("\n", arima.string(fit, padding = TRUE), ":", fit$ic)
     }
 
-    return(structure(fit, class = c("fc_model", "forecast_ARIMA", "ARIMA", "Arima")))
+    return(structure(
+      fit,
+      class = c("fc_model", "forecast_ARIMA", "ARIMA", "Arima")
+    ))
   } else {
     # Catch errors due to unused arguments
-    if (length(grep("unused argument", fit, fixed = TRUE)) > 0L) {
+    if (any(grepl("unused argument", fit, fixed = TRUE))) {
       stop(fit[1])
     }
 
     if (trace) {
-      cat("\n ARIMA(", order[1], ",", order[2], ",", order[3], ")", sep = "")
+      cat("\n ARIMA(", paste(order, collapse = ","), ")", sep = "")
       if (use.season) {
-        cat(
-          "(",
-          seasonal[1],
-          ",",
-          seasonal[2],
-          ",",
-          seasonal[3],
-          ")[",
-          m,
-          "]",
-          sep = ""
-        )
+        cat("(", paste(seasonal, collapse = ","), ")[", m, "]", sep = "")
       }
-      if (constant && (order[2] + seasonal[2] == 0)) {
+      if (constant && order[2] + seasonal[2] == 0) {
         cat(" with non-zero mean")
-      } else if (constant && (order[2] + seasonal[2] == 1)) {
+      } else if (constant && order[2] + seasonal[2] == 1) {
         cat(" with drift        ")
-      } else if (!constant && (order[2] + seasonal[2] == 0)) {
+      } else if (!constant && order[2] + seasonal[2] == 0) {
         cat(" with zero mean    ")
       } else {
         cat("                   ")
@@ -1347,7 +1336,7 @@ myarima <- function(
 newmodel <- function(p, d, q, P, D, Q, constant, results) {
   n <- nrow(results)
   for (i in seq_len(n)) {
-    if (!all(is.na(results[i, seq(7)]))) {
+    if (!all(is.na(results[i, seq_len(7)]))) {
       if (all(c(p, d, q, P, D, Q, constant) == results[i, 1:7])) {
         return(FALSE)
       }
@@ -1359,20 +1348,10 @@ newmodel <- function(p, d, q, P, D, Q, constant, results) {
 arima.string <- function(object, padding = FALSE) {
   order <- object$arma[c(1, 6, 2, 3, 7, 4, 5)]
   m <- order[7]
-  result <- paste0("ARIMA(", order[1], ",", order[2], ",", order[3], ")")
+  result <- sprintf("ARIMA(%s)", paste(order[1:3], collapse = ","))
   if (m > 1 && sum(order[4:6]) > 0) {
-    result <- paste0(
-      result,
-      "(",
-      order[4],
-      ",",
-      order[5],
-      ",",
-      order[6],
-      ")[",
-      m,
-      "]"
-    )
+    seasonal <- paste(order[4:6], collapse = ",")
+    result <- sprintf("%s(%s)[%s]", result, seasonal, m)
   }
   if (padding && m > 1 && sum(order[4:6]) == 0) {
     result <- paste0(result, "         ")
@@ -1402,8 +1381,7 @@ arima.string <- function(object, padding = FALSE) {
     }
   }
   if (!padding) {
-    # Strip trailing spaces
-    result <- gsub("[ ]*$", "", result)
+    result <- trimws(result, "right")
   }
   result
 }

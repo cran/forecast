@@ -6,7 +6,7 @@
 \usage{
 \method{forecast}{StructTS}(
   object,
-  h = if (object$coef["epsilon"] > 1e-10) 2 * object$xtsp[3] else 10,
+  h = if (object$xtsp[3] > 1) 2 * object$xtsp[3] else 10,
   level = c(80, 95),
   fan = FALSE,
   lambda = NULL,
@@ -75,7 +75,6 @@ extract various useful features from the underlying model.
 \examples{
 fit <- StructTS(WWWusage, "level")
 plot(forecast(fit))
-
 }
 \seealso{
 \code{\link[stats:StructTS]{stats::StructTS()}}.

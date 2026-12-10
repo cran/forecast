@@ -25,7 +25,7 @@ seasonplot(
   year.labels = FALSE,
   year.labels.left = FALSE,
   type = "o",
-  main,
+  main = NULL,
   xlab = NULL,
   ylab = "",
   col = 1,
@@ -44,7 +44,7 @@ data should be plotted on the right.}
 \item{year.labels.left}{Logical flag indicating whether labels for each year
 of data should be plotted on the left.}
 
-\item{type}{plot type (as for \code{\link[graphics:plot.default]{graphics::plot()}}). Not yet
+\item{type}{plot type (as for \code{\link[graphics:plot]{graphics::plot()}}). Not yet
 supported for ggseasonplot.}
 
 \item{col}{Colour}
@@ -56,7 +56,7 @@ discrete?}
 
 \item{labelgap}{Distance between year labels and plotted lines}
 
-\item{...}{additional arguments to \code{\link[graphics:plot.default]{graphics::plot()}}.}
+\item{...}{additional arguments to \code{\link[graphics:plot]{graphics::plot()}}.}
 
 \item{s}{seasonal frequency of x.}
 
@@ -70,16 +70,14 @@ discrete?}
 None.
 }
 \description{
-Plots a seasonal plot as described in Hyndman and Athanasopoulos (2014,
+Plots a seasonal plot as described in Hyndman and Athanasopoulos (2018,
 chapter 2). This is like a time plot except that the data are plotted
 against the seasons in separate years.
 }
 \examples{
 ggseasonplot(AirPassengers, col = rainbow(12), year.labels = TRUE)
 ggseasonplot(AirPassengers, year.labels = TRUE, continuous = TRUE)
-
 seasonplot(AirPassengers, col = rainbow(12), year.labels = TRUE)
-
 }
 \references{
 Hyndman and Athanasopoulos (2018) \emph{Forecasting: principles

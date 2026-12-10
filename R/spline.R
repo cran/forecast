@@ -13,9 +13,9 @@ make.Sigma <- function(n, n0 = 0) {
   Sigma <- matrix(0, nrow = nn, ncol = nn)
   for (i in seq_len(nn)) {
     inn <- i:nn
-    Sigma[i, inn] <- Sigma[inn, i] <- (i * i * (3 * (inn) - i)) / 6
+    Sigma[i, inn] <- Sigma[inn, i] <- i^2 * (3 * inn - i) / 6
   }
-  Sigma / (n^3)
+  Sigma / n^3
 }
 
 ## Compute spline matrices
@@ -32,7 +32,7 @@ spline.matrices <- function(
   }
   nn <- n + n0
   Sigma <- make.Sigma(n, n0)
-  s <- cbind(rep(1, nn), seq(nn) / n)
+  s <- cbind(rep(1, nn), seq_len(nn) / n)
   Omega <- cc * s %*% t(s) + Sigma / beta + diag(nn)
   maxO <- max(Omega)
   if (compute_inverse) {
@@ -61,7 +61,7 @@ spline.loglik <- function(beta, y, cc = 1e2) {
   n <- length(y)
   mat <- spline.matrices(n, beta / 1e6, cc = cc)
   y.star <- mat$P %*% matrix(y)
-  -log(det(mat$P)) + 0.5 * n * log(sum(y.star^2))
+  -sum(log(diag(mat$P))) + 0.5 * n * log(sum(y.star^2))
 }
 
 # Spline forecasting model
@@ -72,7 +72,7 @@ spline.loglik <- function(beta, y, cc = 1e2) {
 #' The cubic smoothing spline model is equivalent to an ARIMA(0,2,2) model but
 #' with a restricted parameter space. The advantage of the spline model over
 #' the full ARIMA model is that it provides a smooth historical trend as well
-#' as a linear forecast function. Hyndman, King, Pitrun, and Billah (2002) show
+#' as a linear forecast function. Hyndman, King, Pitrun, and Billah (2005) show
 #' that the forecast performance of the method is hardly affected by the
 #' restricted parameter space.
 #'
@@ -80,7 +80,7 @@ spline.loglik <- function(beta, y, cc = 1e2) {
 #' @param method Method for selecting the smoothing parameter. If
 #' `method = "gcv"`, the generalized cross-validation method from
 #' [stats::smooth.spline()] is used. If `method = "mle"`, the
-#' maximum likelihood method from Hyndman et al (2002) is used.
+#' maximum likelihood method from Hyndman et al (2005) is used.
 #' @return An object of class `spline_model`.
 #' @author Rob J Hyndman
 #' @seealso [stats::smooth.spline()], [stats::arima()], [holt()].
@@ -93,7 +93,6 @@ spline.loglik <- function(beta, y, cc = 1e2) {
 #' fit <- spline_model(uspop)
 #' fit
 #' fit |> forecast() |> autoplot()
-#'
 #' @export
 spline_model <- function(
   y,
@@ -104,7 +103,7 @@ spline_model <- function(
   method <- match.arg(method)
   seriesname <- deparse1(substitute(y))
   if (inherits(y, c("data.frame", "list", "matrix", "mts"))) {
-    stop("y should be a univariate time series")
+    stop("`y` must be a univariate time series.")
   }
   y <- as.ts(y)
   n <- length(y)
@@ -127,31 +126,30 @@ spline_model <- function(
         y = xx
       )$minimum
     # Compute spar which is equivalent to beta
-    r <- 256 * smooth.spline(seq(n), y, spar = 0)$lambda
+    r <- 256 * smooth.spline(seq_len(n), y, spar = 0)$lambda
     lss <- beta.est / (1 - 1 / n)^3
     spar <- (log(lss / r) / log(256) + 1) / 3
-    splinefit <- smooth.spline(seq(n), y, spar = spar)
-    sfits <- splinefit$y
+    splinefit <- smooth.spline(seq_len(n), y, spar = spar)
   } else {
     # Use GCV
-    splinefit <- smooth.spline(seq(n), y, cv = FALSE, spar = NULL)
-    sfits <- ts(splinefit$y)
+    splinefit <- smooth.spline(seq_len(n), y, cv = FALSE, spar = NULL)
     beta.est <- pmax(1e-7, splinefit$lambda * (1 - 1 / n)^3)
   }
+  sfits <- ts(splinefit$y)
 
   # Compute matrices for optimal beta
   mat <- spline.matrices(n, beta.est, compute_inverse = FALSE)
   maxO <- max(mat$Omega)
 
   # Get one-step predictors
-  yfit <- e <- ts(rep(NA, n))
+  yfit <- e <- ts(rep(NA_real_, n))
   if (n > 1000) {
-    warning("Series too long to compute training set fits and residuals")
+    warning("Series too long to compute training set fits and residuals.")
   } else {
     # This is probably grossly inefficient but I can't think of a better way
     for (i in seq_len(n - 1)) {
-      idx <- seq(i)
-      U <- mat$Omega[seq(i), i + 1]
+      idx <- seq_len(i)
+      U <- mat$Omega[seq_len(i), i + 1]
       Oinv <- solve(mat$Omega[idx, idx] / maxO, tol = 1e-10) / maxO
       yfit[i + 1] <- t(U) %*% Oinv %*% y[idx]
       sd <- sqrt(mat$Omega[i + 1, i + 1] - t(U) %*% Oinv %*% U)
@@ -195,13 +193,15 @@ print.spline_model <- function(
   invisible(x)
 }
 
+#' Cubic spline forecasts
+#'
 #' Returns local linear forecasts and prediction intervals using cubic
 #' smoothing splines estimated with [spline_model()].
 #'
 #' The cubic smoothing spline model is equivalent to an ARIMA(0,2,2) model but
 #' with a restricted parameter space. The advantage of the spline model over
 #' the full ARIMA model is that it provides a smooth historical trend as well
-#' as a linear forecast function. Hyndman, King, Pitrun, and Billah (2002) show
+#' as a linear forecast function. Hyndman, King, Pitrun, and Billah (2005) show
 #' that the forecast performance of the method is hardly affected by the
 #' restricted parameter space.
 #'
@@ -221,7 +221,6 @@ print.spline_model <- function(
 #' fcast <- forecast(fit)
 #' autoplot(fcast)
 #' summary(fcast)
-#'
 #' @export
 forecast.spline_model <- function(
   object,
@@ -236,6 +235,7 @@ forecast.spline_model <- function(
   npaths = 5000,
   ...
 ) {
+  biasadj <- biasadj %||% FALSE
   n <- length(object$y)
   freq <- frequency(object$y)
   if (!is.null(lambda)) {
@@ -245,23 +245,22 @@ forecast.spline_model <- function(
   }
   # Compute matrices for optimal beta
   mat <- spline.matrices(n, object$beta / n^3, compute_P = FALSE)
-  newmat <- spline.matrices(n, object$beta / n^3, n0 = h, compute_inverse = FALSE)
+  newmat <- spline.matrices(
+    n,
+    object$beta / n^3,
+    n0 = h,
+    compute_inverse = FALSE
+  )
 
   # Compute mean and var of forecasts
-  U <- newmat$Omega[seq(n), n + seq(h)]
-  Omega0 <- newmat$Omega[n + seq(h), n + seq(h)]
-  Yhat <- t(U) %*% mat$inv.Omega %*% y
+  U <- newmat$Omega[seq_len(n), n + seq_len(h)]
+  Omega0 <- newmat$Omega[n + seq_len(h), n + seq_len(h)]
+  Yhat <- drop(t(U) %*% mat$inv.Omega %*% y)
   sd <- sqrt(object$sigma2 * diag(Omega0 - t(U) %*% mat$inv.Omega %*% U))
 
   # Compute prediction intervals.
-  level <- getConfLevel(level, fan)
-  nconf <- length(level)
+  level <- get_conf_level(level, fan)
   startf <- tsp(y)[2] + 1 / freq
-  lower <- upper <- ts(
-    matrix(NA, nrow = h, ncol = nconf),
-    start = startf,
-    frequency = freq
-  )
   if (simulate || bootstrap) {
     # Compute prediction intervals using simulations
     hilo <- simulate_forecast(
@@ -276,11 +275,9 @@ forecast.spline_model <- function(
     lower <- hilo$lower
     upper <- hilo$upper
   } else {
-    conf.factor <- qnorm(0.5 + 0.005 * level)
-    for (i in seq_len(nconf)) {
-      upper[, i] <- Yhat + conf.factor[i] * sd
-      lower[, i] <- Yhat - conf.factor[i] * sd
-    }
+    hilo <- normal_intervals(Yhat, sd, level)
+    lower <- ts(hilo$lower, start = startf, frequency = freq)
+    upper <- ts(hilo$upper, start = startf, frequency = freq)
   }
 
   if (!is.null(lambda)) {
@@ -296,8 +293,6 @@ forecast.spline_model <- function(
     }
   }
 
-  colnames(lower) <- colnames(upper) <- paste0(level, "%")
-
   structure(
     list(
       method = "Cubic Smoothing Spline",
@@ -310,9 +305,9 @@ forecast.spline_model <- function(
       lower = lower,
       fitted = object$fitted,
       residuals = object$residuals,
-      onestepf = object$onestepf
+      onestepf = object$onestepf,
+      lambda = lambda
     ),
-    lambda = lambda,
     class = c("splineforecast", "forecast")
   )
 }
@@ -330,7 +325,9 @@ splinef <- function(
   method = c("gcv", "mle"),
   x = y
 ) {
+  yname <- if (missing(x)) deparse1(substitute(y)) else deparse1(substitute(x))
   fit <- spline_model(x, method = method, lambda = lambda, biasadj = biasadj)
+  fit$series <- yname
   forecast(fit, h = h, level = level, fan = fan)
 }
 
@@ -340,7 +337,6 @@ splinef <- function(
 #' fcast <- splinef(airmiles, h = 5)
 #' plot(fcast)
 #' autoplot(fcast)
-#'
 #' @export
 plot.splineforecast <- function(x, fitcol = 2, type = "o", pch = 19, ...) {
   plot.forecast(x, type = type, pch = pch, ...)
@@ -366,16 +362,8 @@ simulate.spline_model <- function(
   ...
 ) {
   if (is.null(innov)) {
-    if (!exists(".Random.seed", envir = .GlobalEnv)) {
-      runif(1)
-    }
-    if (is.null(seed)) {
-      RNGstate <- .Random.seed
-    } else {
-      R.seed <- .Random.seed
-      set.seed(seed)
-      RNGstate <- structure(seed, kind = as.list(RNGkind()))
-      on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+    if (!is.null(seed)) {
+      withr::local_seed(seed)
     }
   } else {
     nsim <- length(innov)
@@ -405,21 +393,27 @@ simulate.spline_model <- function(
   }
 
   # Construct simulated ts
-  nhistory <- min(length(object$y), 100)
+  nhistory <- min(length(y), 100)
   if (future) {
     y <- tail(y, nhistory)
   } else {
-    y <- object$y[sample(nhistory - length(object$y)) + seq(nhistory)]
+    start <- sample.int(length(y) - nhistory + 1L, 1L)
+    y <- y[start + seq_len(nhistory) - 1L]
   }
-  y <- c(y, rep(NA, nsim))
-  for (i in nhistory + seq(nsim) - 1) {
+  y <- c(y, rep(NA_real_, nsim))
+  for (i in nhistory + seq_len(nsim) - 1) {
     mat <- spline.matrices(i, object$beta / i^3, compute_P = FALSE)
-    newmat <- spline.matrices(i, object$beta / i^3, n0 = 1, compute_inverse = FALSE)
+    newmat <- spline.matrices(
+      i,
+      object$beta / i^3,
+      n0 = 1,
+      compute_inverse = FALSE
+    )
     inv.Omega <- mat$inv.Omega
     Omega <- newmat$Omega
-    U <- Omega[seq(i), i + 1]
+    U <- Omega[seq_len(i), i + 1]
     Omega0 <- Omega[i + 1, i + 1]
-    Yhat <- t(U) %*% inv.Omega %*% y[seq(i)]
+    Yhat <- t(U) %*% inv.Omega %*% y[seq_len(i)]
     sd <- sqrt(Omega0 - t(U) %*% inv.Omega %*% U)
     y[i + 1] <- Yhat + e[i - nhistory + 1] * sd
   }

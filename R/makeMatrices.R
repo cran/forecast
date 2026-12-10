@@ -78,27 +78,14 @@ makeTBATSFMatrix <- function(
         m = as.double(seasonal.periods[i])
       )
 
-      # C <- matrix(0,k.vector[i],k.vector[i])
-      # for(j in seq_len(k.vector[i])) {
-      # 	l <- round((2*pi*j/seasonal.periods[i]), digits=15)
-      # 	C[j,j] <- cos(l)
-      # }
-      # S <- matrix(0,k.vector[i],k.vector[i])
-      # for(j in seq_len(k.vector[i])) {
-      # 	S[j,j] <- sin(2*pi*j/seasonal.periods[i])
-      # }
-      # print(C)
-      # print(S)
       Ai <- makeAIMatrix(
         C = C,
         S = S,
         k = as.integer(k.vector[i])
       )
-      A[
-        (last.pos + 1):(last.pos + (2 * k.vector[i])),
-        (last.pos + 1):(last.pos + (2 * k.vector[i]))
-      ] <- Ai
-      last.pos <- last.pos + (2 * k.vector[i])
+      idx <- last.pos + seq_len(2 * k.vector[i])
+      A[idx, idx] <- Ai
+      last.pos <- last.pos + 2 * k.vector[i]
     }
     seasonal.row <- cbind(seasonal.row, A)
 
@@ -115,7 +102,6 @@ makeTBATSFMatrix <- function(
 
   # 4. AR() Rows
   if (!is.null(ar.coefs)) {
-    # p <- length(ar.coefs)
     ar.rows <- matrix(0, nrow = p, ncol = 1)
     if (!is.null(beta)) {
       ar.rows <- cbind(ar.rows, ar.rows)
@@ -124,8 +110,8 @@ makeTBATSFMatrix <- function(
       ar.seasonal.zeros <- matrix(0, nrow = p, ncol = tau)
       ar.rows <- cbind(ar.rows, ar.seasonal.zeros)
     }
-    ident <- diag((p - 1))
-    ident <- cbind(ident, matrix(0, nrow = (p - 1), ncol = 1))
+    ident <- diag(p - 1)
+    ident <- cbind(ident, matrix(0, nrow = p - 1, ncol = 1))
     ar.part <- rbind(ar.coefs, ident)
     ar.rows <- cbind(ar.rows, ar.part)
 
@@ -152,29 +138,14 @@ makeTBATSFMatrix <- function(
       ar.in.ma <- matrix(0, nrow = q, ncol = p)
       ma.rows <- cbind(ma.rows, ar.in.ma)
     }
-    ident <- diag((q - 1))
-    ident <- cbind(ident, matrix(0, nrow = (q - 1), ncol = 1))
+    ident <- diag(q - 1)
+    ident <- cbind(ident, matrix(0, nrow = q - 1, ncol = 1))
     ma.part <- rbind(matrix(0, nrow = 1, ncol = q), ident)
     ma.rows <- cbind(ma.rows, ma.part)
     F <- rbind(F, ma.rows)
   }
   F
 }
-
-# makeWMatrix <- function(small.phi=NULL, seasonal.periods=NULL, ar.coefs=NULL, ma.coefs=NULL) {
-#
-# 	the.list <- makeBATSWMatrix(smallPhi = small.phi, sPeriods = as.integer(seasonal.periods), arCoefs = ar.coefs, maCoefs = ma.coefs)
-#
-#
-# 	return(the.list)
-#
-# }
-
-# makeGMatrix <- function(alpha, beta=NULL, gamma.vector=NULL, seasonal.periods=NULL, p=0, q=0) {
-# 	li <- makeBATSGMatrix(alpha, beta, gamma.vector, as.integer(seasonal.periods), as.integer(p), as.integer(q))
-#
-# 	return(li)
-# }
 
 makeFMatrix <- function(
   alpha,
@@ -237,21 +208,20 @@ makeFMatrix <- function(
       if (i == seasonal.periods[1]) {
         a.row.one <- matrix(0, nrow = 1, ncol = i)
         a.row.one[i] <- 1
-        a.row.two <- cbind(diag((i - 1)), matrix(0, nrow = (i - 1), ncol = 1))
+        a.row.two <- cbind(diag(i - 1), matrix(0, nrow = i - 1, ncol = 1))
         A <- rbind(a.row.one, a.row.two)
       } else {
-        old.A.rows <- dim(A)[1]
-        old.A.columns <- dim(A)[2]
+        old.A.rows <- nrow(A)
+        old.A.columns <- ncol(A)
         a.row.one <- matrix(0, nrow = 1, ncol = i)
         a.row.one[i] <- 1
-        a.row.two <- cbind(diag((i - 1)), matrix(0, nrow = (i - 1), ncol = 1))
+        a.row.two <- cbind(diag(i - 1), matrix(0, nrow = i - 1, ncol = 1))
         Ai <- rbind(a.row.one, a.row.two)
-        A <- rbind(A, matrix(0, nrow = dim(Ai)[1], ncol = old.A.columns))
-        A <- cbind(A, matrix(0, nrow = dim(A)[1], ncol = dim(Ai)[2]))
-        A[
-          ((old.A.rows + 1):(old.A.rows + dim(Ai)[1])),
-          ((old.A.columns + 1):(old.A.columns + dim(Ai)[2]))
-        ] <- Ai
+        A <- rbind(A, matrix(0, nrow = nrow(Ai), ncol = old.A.columns))
+        A <- cbind(A, matrix(0, nrow = nrow(A), ncol = ncol(Ai)))
+        rows <- old.A.rows + seq_len(nrow(Ai))
+        cols <- old.A.columns + seq_len(ncol(Ai))
+        A[rows, cols] <- Ai
       }
     }
     seasonal.row <- cbind(seasonal.row, A)
@@ -269,7 +239,6 @@ makeFMatrix <- function(
 
   # 4. AR() Rows
   if (!is.null(ar.coefs)) {
-    # p <- length(ar.coefs)
     ar.rows <- matrix(0, nrow = p, ncol = 1)
     if (!is.null(beta)) {
       ar.rows <- cbind(ar.rows, ar.rows)
@@ -278,8 +247,8 @@ makeFMatrix <- function(
       ar.seasonal.zeros <- matrix(0, nrow = p, ncol = tau)
       ar.rows <- cbind(ar.rows, ar.seasonal.zeros)
     }
-    ident <- diag((p - 1))
-    ident <- cbind(ident, matrix(0, nrow = (p - 1), ncol = 1))
+    ident <- diag(p - 1)
+    ident <- cbind(ident, matrix(0, nrow = p - 1, ncol = 1))
     ar.part <- rbind(ar.coefs, ident)
     ar.rows <- cbind(ar.rows, ar.part)
 
@@ -306,8 +275,8 @@ makeFMatrix <- function(
       ar.in.ma <- matrix(0, nrow = q, ncol = p)
       ma.rows <- cbind(ma.rows, ar.in.ma)
     }
-    ident <- diag((q - 1))
-    ident <- cbind(ident, matrix(0, nrow = (q - 1), ncol = 1))
+    ident <- diag(q - 1)
+    ident <- cbind(ident, matrix(0, nrow = q - 1, ncol = 1))
     ma.part <- rbind(matrix(0, nrow = 1, ncol = q), ident)
     ma.rows <- cbind(ma.rows, ma.part)
     F <- rbind(F, ma.rows)

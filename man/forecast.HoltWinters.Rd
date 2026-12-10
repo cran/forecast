@@ -50,7 +50,7 @@ series models.
 This function calls \code{\link[stats:predict.HoltWinters]{stats::predict.HoltWinters()}} and constructs
 an object of class \code{forecast} from the results.
 
-It is included for completeness, but the \code{\link[=ets]{ets()}} is recommended
+It is included for completeness, but \code{\link[=ets]{ets()}} is recommended
 for use instead of \link[stats:HoltWinters]{stats::HoltWinters}.
 }
 \section{forecast class}{
@@ -78,7 +78,6 @@ extract various useful features from the underlying model.
 \examples{
 fit <- HoltWinters(WWWusage, gamma = FALSE)
 plot(forecast(fit))
-
 }
 \seealso{
 \link[stats:predict.HoltWinters]{stats::predict.HoltWinters}, \code{\link[stats:HoltWinters]{stats::HoltWinters()}}.

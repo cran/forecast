@@ -27,7 +27,6 @@
 #' @examples
 #' fit <- ets(USAccDeaths)
 #' plot(forecast(fit, h = 48))
-#'
 #' @export forecast.ets
 #' @export
 forecast.ets <- function(
@@ -45,21 +44,13 @@ forecast.ets <- function(
   ...
 ) {
   # Check inputs
-  # if(h>2000 | h<=0)
   if (h <= 0) {
-    stop("Forecast horizon out of bounds")
+    stop("`h` must be positive.")
   }
   if (is.null(lambda)) {
     biasadj <- FALSE
-  } else {
-    if (is.null(biasadj)) {
-      biasadj <- attr(lambda, "biasadj")
-    }
-    if (!is.logical(biasadj)) {
-      warning("biasadj information not found, defaulting to FALSE.")
-      biasadj <- FALSE
-    }
   }
+  biasadj <- biasadj %||% attr(lambda, "biasadj") %||% FALSE
   if (!PI && !biasadj) {
     simulate <- bootstrap <- fan <- FALSE
     if (!biasadj) {
@@ -67,9 +58,7 @@ forecast.ets <- function(
     } # Just to avoid errors
     level <- 90
   }
-  level <- getConfLevel(level, fan)
-  # Order levels
-  level <- sort(level)
+  level <- get_conf_level(level, fan)
 
   n <- length(object$x)
   damped <- as.logical(object$components[4])
@@ -83,7 +72,8 @@ forecast.ets <- function(
       object,
       level = level,
       bootstrap = bootstrap,
-      npaths = npaths
+      npaths = npaths,
+      innov = innov
     )
   } else if (
     object$components[1] == "A" &&
@@ -91,14 +81,14 @@ forecast.ets <- function(
       object$components[3] %in% c("N", "A")
   ) {
     f <- class1(
-      h,
-      object$states[n + 1, ],
-      object$components[2],
-      object$components[3],
-      damped,
-      object$m,
-      object$sigma2,
-      object$par
+      h = h,
+      last.state = object$states[n + 1, ],
+      trendtype = object$components[2],
+      seasontype = object$components[3],
+      damped = damped,
+      m = object$m,
+      sigma2 = object$sigma2,
+      par = object$par
     )
   } else if (
     object$components[1] == "M" &&
@@ -106,14 +96,14 @@ forecast.ets <- function(
       object$components[3] %in% c("N", "A")
   ) {
     f <- class2(
-      h,
-      object$states[n + 1, ],
-      object$components[2],
-      object$components[3],
-      damped,
-      object$m,
-      object$sigma2,
-      object$par
+      h = h,
+      last.state = object$states[n + 1, ],
+      trendtype = object$components[2],
+      seasontype = object$components[3],
+      damped = damped,
+      m = object$m,
+      sigma2 = object$sigma2,
+      par = object$par
     )
   } else if (
     object$components[1] == "M" &&
@@ -121,14 +111,13 @@ forecast.ets <- function(
       object$components[2] != "M"
   ) {
     f <- class3(
-      h,
-      object$states[n + 1, ],
-      object$components[2],
-      object$components[3],
-      damped,
-      object$m,
-      object$sigma2,
-      object$par
+      h = h,
+      last.state = object$states[n + 1, ],
+      trendtype = object$components[2],
+      damped = damped,
+      m = object$m,
+      sigma2 = object$sigma2,
+      par = object$par
     )
   } else {
     f <- pegelsfcast.C(
@@ -148,40 +137,27 @@ forecast.ets <- function(
   )
   if (PI || biasadj) {
     if (!is.null(f$var)) {
-      out$lower <- out$upper <- ts(matrix(NA, ncol = length(level), nrow = h))
-      colnames(out$lower) <- colnames(out$upper) <- paste0(level, "%")
-      for (i in seq_along(level)) {
-        marg.error <- sqrt(f$var) * abs(qnorm((100 - level[i]) / 200))
-        out$lower[, i] <- out$mean - marg.error
-        out$upper[, i] <- out$mean + marg.error
-      }
-      out$lower <- copy_msts(out$mean, out$lower)
-      out$upper <- copy_msts(out$mean, out$upper)
+      hilo <- normal_intervals(out$mean, sqrt(f$var), level)
+      out$lower <- copy_msts(out$mean, hilo$lower)
+      out$upper <- copy_msts(out$mean, hilo$upper)
     } else if (!is.null(f$lower)) {
       out$lower <- copy_msts(out$mean, f$lower)
       out$upper <- copy_msts(out$mean, f$upper)
     } else if (PI) {
-      warning("No prediction intervals for this model")
+      warning("No prediction intervals for this model.")
     } else if (any(biasadj)) {
-      warning("No bias adjustment possible")
+      warning("No bias adjustment possible.")
     }
   }
 
   out$fitted <- copy_msts(object$x, fitted(object))
   out$method <- object$method
-  if (!is.null(object$series)) {
-    out$series <- object$series
-  } else {
-    out$series <- object$call$y
-  }
+  out$series <- object$series %||% object$call$y
   out$residuals <- copy_msts(object$x, residuals(object))
 
   if (!is.null(lambda)) {
-    # out$x <- InvBoxCox(object$x,lambda)
-    # out$fitted <- InvBoxCox(out$fitted,lambda)
     out$mean <- InvBoxCox(out$mean, lambda, biasadj, out)
     if (PI) {
-      # PI = TRUE
       out$lower <- InvBoxCox(out$lower, lambda)
       out$upper <- InvBoxCox(out$upper, lambda)
     }
@@ -194,7 +170,6 @@ forecast.ets <- function(
 }
 
 pegelsfcast.C <- function(h, obj, npaths, level, bootstrap, innov = NULL) {
-  y.paths <- matrix(NA, nrow = npaths, ncol = h)
   obj$lambda <- NULL # No need to transform these here as we do it later.
   y.f <- .Call(
     etsforecast,
@@ -205,8 +180,8 @@ pegelsfcast.C <- function(h, obj, npaths, level, bootstrap, innov = NULL) {
     as.double(if (obj$components[4] == "FALSE") 1 else obj$par["phi"]),
     as.integer(h)
   )
-  if (abs(y.f[1] + 99999) < 1e-7) {
-    stop("Problem with multiplicative damped trend")
+  if (is.na(y.f[1])) {
+    stop("Forecasting failed for the multiplicative damped trend.")
   }
   hilo <- simulate_forecast(
     object = obj,
@@ -262,7 +237,7 @@ class1 <- function(
     G[2, 1] <- par["beta"]
   }
   if (seasontype == "A") {
-    G[3, 1] <- par["gamma"]
+    G[p - m + 1, 1] <- par["gamma"]
   }
   mu <- numeric(h)
   Fj <- diag(p)
@@ -293,7 +268,16 @@ class2 <- function(
   sigma2,
   par
 ) {
-  tmp <- class1(h, last.state, trendtype, seasontype, damped, m, sigma2, par)
+  tmp <- class1(
+    h = h,
+    last.state = last.state,
+    trendtype = trendtype,
+    seasontype = seasontype,
+    damped = damped,
+    m = m,
+    sigma2 = sigma2,
+    par = par
+  )
   theta <- numeric(h)
   theta[1] <- tmp$mu[1]^2
   if (h > 1) {
@@ -310,22 +294,24 @@ class3 <- function(
   h,
   last.state,
   trendtype,
-  seasontype,
   damped,
   m,
   sigma2,
   par
 ) {
   p <- length(last.state)
-  H1 <- matrix(rep(1, 1 + (trendtype != "N")), nrow = 1)
-  H2 <- matrix(c(rep(0, m - 1), 1), nrow = 1)
   if (trendtype == "N") {
-    F1 <- 1
-    G1 <- par["alpha"]
+    H1 <- matrix(1)
+    F1 <- matrix(1)
+    g1 <- par["alpha"]
   } else {
-    F1 <- rbind(c(1, 1), c(0, if (damped) par["phi"] else 1))
-    G1 <- rbind(c(par["alpha"], par["alpha"]), c(par["beta"], par["beta"]))
+    phi <- if (damped) par[["phi"]] else 1
+    H1 <- matrix(c(1, phi), nrow = 1)
+    F1 <- rbind(c(1, phi), c(0, phi))
+    g1 <- par[c("alpha", "beta")]
   }
+  G1 <- g1 %*% H1
+  H2 <- matrix(c(rep(0, m - 1), 1), nrow = 1)
   F2 <- rbind(c(rep(0, m - 1), 1), cbind(diag(m - 1), rep(0, m - 1)))
 
   G2 <- matrix(0, m, m)
@@ -356,38 +342,3 @@ class3 <- function(
   }
   list(mu = mu, var = var)
 }
-
-# ses <- function(x,h=10,level=c(80,95),fan=FALSE,...)
-# {
-#   fcast <- forecast(ets(x,"ANN"),h,level=level,fan=fan,...)
-#   fcast$method <- "Simple exponential smoothing"
-#   fcast$model$call <- match.call()
-#   return(fcast)
-# }
-
-# holt <- function(x,h=10, damped=FALSE, level=c(80,95), fan=FALSE, ...)
-# {
-#   junk <- forecast(ets(x,"AAN",damped=damped),h,level=level,fan=fan,...)
-#   if(damped)
-#     junk$method <- "Damped Holt's method"
-#   else
-#     junk$method <- "Holt's method"
-#   junk$model$call <- match.call()
-#   return(junk)
-# }
-
-# hw <- function(x,h=2*frequency(x),seasonal="additive",damped=FALSE,level=c(80,95), fan=FALSE, ...)
-# {
-#   if(seasonal=="additive")
-#   {
-#     junk <- forecast(ets(x,"AAA",damped=damped),h,level=level,fan=fan,...)
-#     junk$method <- "Holt-Winters' additive method"
-#   }
-#   else
-#   {
-#     junk <- forecast(ets(x,"MAM",damped=damped),h,level=level,fan=fan,...)
-#     junk$method <- "Holt-Winters' multiplicative method"
-#   }
-#   junk$model$call <- match.call()
-#   return(junk)
-# }
